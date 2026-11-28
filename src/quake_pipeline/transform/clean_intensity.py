@@ -3,7 +3,8 @@
 Same steps as the main USGS clean layer (typed, newest version of each event,
 sanity checks, partitioned by year), with the intensity columns added. Every
 run re-pulls the last 45 days, so most events appear many times in raw; only
-the newest revision is kept.
+the newest revision is kept. Only rows inside the current California box are kept;
+raw may also hold pulls from an earlier, wider region.
 
 clean/usgs_intensity/year=YYYY/   one row per California earthquake (M2.5+), with
                                   ShakeMap MMI, DYFI intensity and felt-report count
@@ -17,6 +18,7 @@ import logging
 from pathlib import Path
 
 from quake_pipeline.ingest.usgs_intensity import SOURCE
+from quake_pipeline.regions import CALIFORNIA_BBOX, bbox_sql
 from quake_pipeline.transform import clean
 
 # raw column -> (clean column name, SQL type)
@@ -41,10 +43,13 @@ COLUMNS = {
     "tsunami": ("tsunami", "INTEGER"),
 }
 SUMMARY_FILE = "clean_summary_intensity.json"
+# The clean layer covers the box the ingest asks USGS for now. Raw may also hold pulls from
+# an earlier, wider region (the West Coast, before it was narrowed to California).
+SCOPE = bbox_sql(CALIFORNIA_BBOX)
 
 
 def build(data_dir: Path) -> dict:
-    return clean.build(data_dir, SOURCE, COLUMNS, clean.CHECKS, SUMMARY_FILE)
+    return clean.build(data_dir, SOURCE, COLUMNS, clean.CHECKS, SUMMARY_FILE, scope=SCOPE)
 
 
 def main(argv: list[str] | None = None) -> None:

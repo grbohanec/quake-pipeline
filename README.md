@@ -206,7 +206,7 @@ Audits the clean layer and exits with code 1 if any error-level check fails, whi
 | Felt-earthquake reports unique; feed fresh (< 72h) | error / warn | a broken feed snapshot |
 | M5+ JMA quakes near Japan are also in USGS (≥ 90%) | warn | the two sources or the matching drifting apart |
 
-**Intensity checks** (`--dataset intensity`) use the same checks, plus: every quake is inside the California bounding box (the dashboard then trims it to the state's outline); MMI and DYFI intensity are on the I–XII scale; felt-report counts aren't negative; PAGER alerts are a known level (all errors). Freshness allows 96 hours.
+**Intensity checks** (`--dataset intensity`) use the same checks, plus: every quake is inside the California bounding box (the dashboard then trims it to the state's outline); MMI and DYFI intensity are on the I–XII scale; felt-report counts aren't negative; PAGER alerts are a known level (all errors). Freshness allows 96 hours. The clean step keeps only rows inside the current box, so raw pulls from an earlier, wider region stay in raw but out of clean (counted as `outside_scope` in the build summary). The row-count baseline records the region too: if the region changes, the volume check resets the baseline with a warning instead of reporting data loss.
 
 Thresholds are options: `--freshness-hours`, `--max-volume-drop`, `--max-drop-rate`. The last good run's row count is kept in `data/state/quality.json` and only moves forward when a run passes.
 
