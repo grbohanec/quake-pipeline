@@ -20,7 +20,7 @@ def iso(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def quake(id, when, mag="3.0", lat="35.6", lon="139.7", depth="10", place="Somewhere"):
+def quake(id, when, mag="3.0", lat="35.6", lon="139.7", depth="10", place="Somewhere", net=""):
     row = {c: "" for c in clean.COLUMNS}
     row.update(
         id=id,
@@ -31,6 +31,7 @@ def quake(id, when, mag="3.0", lat="35.6", lon="139.7", depth="10", place="Somew
         depth=depth,
         mag=mag,
         place=place,
+        net=net,
     )
     return row
 
@@ -102,6 +103,47 @@ def test_japan_box(tables):
     t, _ = tables
     ids = {q["id"] for q in objects(t["japan_quakes"])}
     assert "japan" in ids and "chile" not in ids
+
+
+def test_west_coast_tables(tmp_path):
+    ca = {"lat": "35.8", "lon": "-117.6"}  # Ridgecrest
+    rows = [
+        quake("la", NOW - timedelta(days=2), mag="4.1", net="ci", place="10 km N of Ridgecrest, CA", **ca),
+        quake("ferndale", NOW - timedelta(days=5), mag="5.2", lat="40.4", lon="-125.0", net="nc"),
+        quake("seattle", NOW - timedelta(days=8), mag="2.4", lat="47.6", lon="-122.3", net="uw"),
+        quake("tiny", NOW - timedelta(days=1), mag="2.0", net="ci", **ca),
+        quake("other", NOW - timedelta(days=3), mag="3.0", net="xx", **ca),  # a network with no name yet
+        quake("old", NOW - timedelta(days=100), mag="6.0", net="ci", **ca),  # baseline year, not the map
+        quake("tokyo", NOW - timedelta(days=2), mag="5.0", net="us"),  # outside the box
+        quake("utah", NOW - timedelta(days=2), mag="3.5", lat="40.7", lon="-111.9", net="uu"),  # east of it
+    ]
+    build_clean(tmp_path, rows)
+    t = gold.build_tables(tmp_path, NOW)
+
+    wc = t["west_coast_quakes"]
+    assert {q["id"] for q in objects(wc)} == {"la", "ferndale", "seattle", "tiny", "other"}
+    assert wc["total"] == 5
+    assert wc["typical_30d"] == 0  # one quake in the previous 360 days rounds to 0 per 30 days
+    assert objects(wc)[0]["network"] == "uw"  # oldest first (seattle), network codes lower-case
+
+    assert [q["id"] for q in objects(t["west_coast_strongest"])][:2] == ["ferndale", "la"]
+
+    daily = t["west_coast_daily"]["rows"]
+    assert len(daily) == gold.DAILY_DAYS and sum(n for _, n in daily) == 5
+
+    nets = {r["network"]: r for r in objects(t["west_coast_networks"])}
+    assert nets["ci"]["quakes"] == 2 and nets["ci"]["name"].startswith("Southern California")
+    assert nets["ci"]["max_mag"] == 4.1
+    assert nets["xx"]["name"] == "XX"  # unknown codes are kept, shown as-is
+    assert "uu" not in nets and "us" not in nets
+
+
+def test_west_coast_baseline_is_30_day_average_of_prior_year(tmp_path):
+    start = NOW - timedelta(days=gold.MAP_DAYS)
+    # 24 quakes spread over the previous 360 days -> 2 per 30 days.
+    rows = [quake(f"b{i}", start - timedelta(days=15 * i + 1), lat="34.0", lon="-118.2") for i in range(24)]
+    build_clean(tmp_path, rows)
+    assert gold.build_tables(tmp_path, NOW)["west_coast_quakes"]["typical_30d"] == 2
 
 
 def test_times_are_epoch_ms(tables):

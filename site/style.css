@@ -179,11 +179,13 @@ details.table-view { margin-top: 10px; font-size: 13px; color: var(--text-second
 details.table-view summary { cursor: pointer; }
 details.table-view .table-scroll { max-height: 240px; overflow-y: auto; margin-top: 8px; }
 
-/* Japan */
-.japan-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; }
-@media (max-width: 960px) { .japan-grid { grid-template-columns: minmax(0, 1fr); } }
-#japan-map { height: 520px; border-radius: 8px; background: var(--surface); }
-@media (max-width: 700px) { #japan-map { height: 420px; } }
+/* Regional sections: Japan, West Coast */
+.region-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; }
+@media (max-width: 960px) { .region-grid { grid-template-columns: minmax(0, 1fr); } }
+.region-map { height: 520px; border-radius: 8px; background: var(--surface); }
+@media (max-width: 700px) { .region-map { height: 420px; } }
+/* The West Coast is long and narrow: a taller map keeps Washington to Baja at a readable zoom. */
+@media (min-width: 961px) { #west-map { height: 640px; } }
 .plate-label { color: var(--text-muted); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; text-align: center; line-height: 1.2; }
 .legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .mini-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
@@ -191,8 +193,10 @@ details.table-view .table-scroll { max-height: 240px; overflow-y: auto; margin-t
 .mini-stats .label { color: var(--text-secondary); font-size: 13px; }
 .mini-stats .value { font-size: 26px; font-weight: 640; line-height: 1.2; }
 .mini-stats .note { color: var(--text-muted); font-size: 12px; }
-.japan h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
-.japan h3.spaced { margin-top: 20px; }
+.region h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.region h3.spaced { margin-top: 20px; }
+.region .chart.compact { height: 180px; }
+.region .daily-block { margin-top: 24px; }
 .map-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; color: var(--text-secondary); }
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
 .segmented button { font: inherit; color: var(--text-secondary); background: none; border: 0; border-radius: 6px;

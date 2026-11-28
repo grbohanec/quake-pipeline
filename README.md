@@ -5,7 +5,7 @@
 
 An automated data pipeline that pulls every M2.0+ earthquake since 1880 from the [USGS Earthquake API](https://earthquake.usgs.gov/fdsnws/event/1/) (about 1.55 million events), plus every earthquake the [Japan Meteorological Agency](https://www.data.jma.go.jp/eqev/data/bulletin/hypo.html) (JMA) has located since 1919, cleans them into partitioned Parquet on S3, and refreshes itself every morning. The two sources are linked, so each Japanese quake can be traced to its USGS record. Each day's build must pass 14 data quality checks before it is published, so a bad run never reaches the queryable data. The full history is queryable with SQL in Amazon Athena, for a few cents a month, and a [live dashboard](https://grbohanec.github.io/quake-pipeline/) is rebuilt from it every morning. The AWS infrastructure is defined in Terraform, and every step also runs in a Docker container.
 
-**[→ Live dashboard](https://grbohanec.github.io/quake-pipeline/)**: recent earthquakes on a map of tectonic plate boundaries, daily trends, the year's strongest quakes, a Japan section from JMA data (with shindo, the felt-shaking scale), and the pipeline's own health.
+**[→ Live dashboard](https://grbohanec.github.io/quake-pipeline/)**: recent earthquakes on a map of tectonic plate boundaries, daily trends, the year's strongest quakes, a Japan section from JMA data (with shindo, the felt-shaking scale), a US West Coast section, and the pipeline's own health.
 
 This is the rebuilt version of my [Earthquake Severity Prediction Project](https://github.com/grbohanec/Earthquake-Severity-Prediction-Project). That was a one-time Spark notebook on 51 hand-downloaded CSVs that stopped at June 2024; this one ingests automatically and stays current.
 
@@ -192,9 +192,9 @@ Thresholds are options: `--freshness-hours`, `--max-volume-drop`, `--max-drop-ra
 quake-gold --site-dir site/data
 ```
 
-Builds one small table per dashboard question from the clean layer and the quality check history: headline numbers, M2.5+ quakes from the last 30 days, quakes per day over 90 complete days (quiet days included as 0, so an outage shows as a dip), the year's strongest quakes, the last 30 pipeline runs, and for the Japan section: JMA's quakes near Japan in the last 30 days, recent felt quakes with shindo, the felt quakes with the strongest shaking in the last 30 days (ranked by shindo, then magnitude), and how many of JMA's quakes USGS also has, by magnitude. Each is written as Parquet to `data/gold/` (for Athena) and, with `--site-dir`, as JSON for the page.
+Builds one small table per dashboard question from the clean layer and the quality check history: headline numbers, M2.5+ quakes from the last 30 days, quakes per day over 90 complete days (quiet days included as 0, so an outage shows as a dip), the year's strongest quakes, the last 30 pipeline runs, and for the Japan section: JMA's quakes near Japan in the last 30 days, recent felt quakes with shindo, the felt quakes with the strongest shaking in the last 30 days (ranked by shindo, then magnitude), and how many of JMA's quakes USGS also has, by magnitude; and for the West Coast section (California, Oregon, Washington and offshore, from USGS): the last 30 days' quakes compared with a typical 30 days over the past year, the strongest of them, quakes per day over 90 days, and which regional seismic network located them. Each is written as Parquet to `data/gold/` (for Athena) and, with `--site-dir`, as JSON for the page.
 
-The dashboard ([`site/`](site/)) is a static page: plain HTML, CSS and JavaScript, with [Leaflet](https://leafletjs.com/) for the maps. Quakes are sized by magnitude on both maps and colored by magnitude, or on the Japan map optionally by depth, which shows the Pacific plate deepening as it dives west under Japan. Plate boundaries come from the PB2002 model (Bird, 2003), grouped into subduction, other convergent, divergent and transform; [`scripts/build_basemap.py`](scripts/build_basemap.py) rebuilds the committed map layers.
+The dashboard ([`site/`](site/)) is a static page: plain HTML, CSS and JavaScript, with [Leaflet](https://leafletjs.com/) for the maps. Quakes are sized by magnitude on every map and colored by magnitude, or on the Japan map optionally by depth, which shows the Pacific plate deepening as it dives west under Japan. Plate boundaries come from the PB2002 model (Bird, 2003), grouped into subduction, other convergent, divergent and transform; [`scripts/build_basemap.py`](scripts/build_basemap.py) rebuilds the committed map layers.
 
 ## How it works
 
@@ -297,6 +297,8 @@ Dockerfile                container image that runs any pipeline step
 - [x] JMA source for small earthquakes in Japan, linked to USGS
 - [ ] Severity model rebuilt on the clean layer
 - [x] Dashboard on GitHub Pages, with a Japan section from JMA
+- [x] US West Coast section, from USGS
+- [ ] SCEDC relocated catalog for Southern California, as a second West Coast source
 - [x] Container image for every step
 - [x] AWS infrastructure in Terraform, with cost guardrails
 

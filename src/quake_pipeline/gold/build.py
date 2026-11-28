@@ -37,6 +37,23 @@ FELT_SHOWN = 10
 # JMA shindo levels, weakest to strongest. 5 and 6 were single levels until 1996, so they sit
 # between their lower and upper halves.
 SHINDO_ORDER = ["1", "2", "3", "4", "5-", "5", "5+", "6-", "6", "6+", "7"]
+# US West Coast: California, Oregon, Washington and their offshore faults. A box, like Japan's,
+# so it also takes in western Nevada and northern Baja California, which share the same fault systems.
+WEST_COAST_BBOX = {"lat": (32, 49.5), "lon": (-128, -114)}
+WEST_COAST_SHOWN = 10
+BASELINE_DAYS = 360  # "typical" activity: the 30-day average over the year before the map window
+# USGS doesn't run one West Coast network: its catalog merges events from regional networks,
+# and each event keeps the code of the network that located it.
+NETWORKS = {
+    "ci": "Southern California Seismic Network",
+    "nc": "Northern California Seismic Network",
+    "bk": "Berkeley Digital Seismic Network",
+    "uw": "Pacific Northwest Seismic Network",
+    "nn": "Nevada Seismic Network",
+    "us": "USGS National Earthquake Information Center",
+    "uu": "University of Utah Seismograph Stations",
+    "mb": "Montana Regional Seismic Network",
+}
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> tuple[list[str], list[list]]:
@@ -126,6 +143,7 @@ def build_tables(data_dir: Path, now: datetime) -> dict[str, dict]:
     tables["strongest_this_year"] = {"columns": cols, "rows": rows, "year": year_start.year}
 
     tables |= _japan_tables(con, data_dir, now)
+    tables |= _west_coast_tables(con, now)
 
     # Pipeline health, from the quality check history (one Parquet file per run).
     dq_files = list((data_dir / "dq" / "results").glob("dq_*.parquet"))
@@ -287,6 +305,79 @@ def _japan_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: datetime)
         """,
         )
         tables["jma_usgs_coverage"] = {"columns": cols, "rows": rows}
+    return tables
+
+
+def _west_coast_tables(con: duckdb.DuckDBPyConnection, now: datetime) -> dict[str, dict]:
+    """The West Coast section, from USGS: recent quakes, how busy that is, and which network saw them."""
+    (lat0, lat1), (lon0, lon1) = WEST_COAST_BBOX["lat"], WEST_COAST_BBOX["lon"]
+    in_box = f"latitude BETWEEN {lat0} AND {lat1} AND longitude BETWEEN {lon0} AND {lon1}"
+    window_start = now - timedelta(days=MAP_DAYS)
+    since = _ts(window_start)
+    quake_cols = (
+        "epoch_ms(event_time) AS time, round(latitude, 3) AS lat, round(longitude, 3) AS lon, "
+        "round(depth_km, 1) AS depth, mag, place, event_id AS id"
+    )
+    tables: dict[str, dict] = {}
+
+    # Map: every quake in the box in the last 30 days (the archive is M2.0+, so all of them).
+    # Tiles compare that count with a typical 30 days, so a swarm or aftershock sequence stands out.
+    total, baseline = con.execute(f"""
+        SELECT count(*) FILTER (WHERE event_time >= {since}),
+               count(*) FILTER (WHERE event_time < {since}) * {MAP_DAYS} / {BASELINE_DAYS}
+        FROM q WHERE event_time >= {_ts(window_start - timedelta(days=BASELINE_DAYS))} AND {in_box}
+    """).fetchone()
+    cols, rows = _rows(
+        con,
+        f"SELECT {quake_cols}, lower(network) AS network FROM q "
+        f"WHERE event_time >= {since} AND {in_box} ORDER BY event_time",
+    )
+    tables["west_coast_quakes"] = {
+        "columns": cols,
+        "rows": rows,
+        "total": total,
+        "typical_30d": round(baseline),
+        "bbox": WEST_COAST_BBOX,
+    }
+
+    cols, rows = _rows(
+        con,
+        f"SELECT {quake_cols} FROM q WHERE event_time >= {since} AND {in_box} "
+        f"ORDER BY mag DESC, event_time DESC LIMIT {WEST_COAST_SHOWN}",
+    )
+    tables["west_coast_strongest"] = {"columns": cols, "rows": rows, "days": MAP_DAYS}
+
+    # Quakes per day over 90 complete UTC days, zeros included, as for the world chart.
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    cols, rows = _rows(
+        con,
+        f"""
+        WITH days AS (
+            SELECT CAST(d AS DATE) AS day
+            FROM range({_ts(today - timedelta(days=DAILY_DAYS))}, {_ts(today)}, INTERVAL 1 DAY) AS t(d)
+        ),
+        wc AS (SELECT event_id, event_time FROM q WHERE {in_box})
+        SELECT strftime(days.day, '%Y-%m-%d') AS day, count(wc.event_id) AS quakes
+        FROM days LEFT JOIN wc ON CAST(wc.event_time AS DATE) = days.day
+        GROUP BY days.day ORDER BY days.day
+    """,
+    )
+    tables["west_coast_daily"] = {"columns": cols, "rows": rows}
+
+    # Which regional network located each quake in the last 30 days.
+    names = ", ".join(f"('{code}', '{name}')" for code, name in NETWORKS.items())
+    cols, rows = _rows(
+        con,
+        f"""
+        SELECT coalesce(lower(q.network), 'unknown') AS network,
+               coalesce(n.name, upper(coalesce(q.network, 'unknown'))) AS name,
+               count(*) AS quakes, round(max(q.mag), 1) AS max_mag
+        FROM q LEFT JOIN (VALUES {names}) AS n(code, name) ON n.code = lower(q.network)
+        WHERE q.event_time >= {since} AND {in_box}
+        GROUP BY 1, 2 ORDER BY quakes DESC, network
+    """,
+    )
+    tables["west_coast_networks"] = {"columns": cols, "rows": rows, "days": MAP_DAYS}
     return tables
 
 
