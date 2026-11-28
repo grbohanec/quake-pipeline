@@ -44,7 +44,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from quake_pipeline.regions import CALIFORNIA_BBOX
+from quake_pipeline.regions import CALIFORNIA_BBOX, bbox_sql
 from quake_pipeline.transform import clean_intensity, clean_jma, match
 from quake_pipeline.transform.clean import COLUMNS, SUMMARY_FILE
 
@@ -84,6 +84,9 @@ class Dataset:
     summary_file: str  # written by the clean step, under data/state/
     baseline_file: str  # last good run's row count, under data/state/
     thresholds: Thresholds = field(default_factory=Thresholds)
+    # For a dataset limited to a region: a label for that region. Saved with the row-count
+    # baseline, so narrowing the region resets the baseline instead of looking like data loss.
+    scope: str | None = None
 
 
 USGS = Dataset(
@@ -130,7 +133,6 @@ JMA = Dataset(
     ),
 )
 
-(_wlat0, _wlat1), (_wlon0, _wlon1) = CALIFORNIA_BBOX["lat"], CALIFORNIA_BBOX["lon"]
 INTENSITY = Dataset(
     name="intensity",
     clean_dir="usgs_intensity",
@@ -141,7 +143,7 @@ INTENSITY = Dataset(
         (
             "inside the California bounding box",
             ERROR,
-            f"latitude NOT BETWEEN {_wlat0} AND {_wlat1} OR longitude NOT BETWEEN {_wlon0} AND {_wlon1}",
+            f"NOT {bbox_sql(CALIFORNIA_BBOX)}",
             "0 rows",
         ),
         ("magnitude in range", ERROR, "mag NOT BETWEEN -2 AND 10", "-2..10"),
@@ -158,6 +160,7 @@ INTENSITY = Dataset(
     ],
     summary_file=clean_intensity.SUMMARY_FILE,
     baseline_file="quality_intensity.json",
+    scope=f"California box {CALIFORNIA_BBOX}",
     # M2.5+ quakes happen in California most days; four days with none means a stalled pull.
     thresholds=Thresholds(freshness_hours=96),
 )
@@ -307,7 +310,15 @@ def run_checks(
 
     # --- Volume: compared with the last run that passed.
     baseline = _read_baseline(data_dir, dataset)
-    if baseline:
+    if baseline and baseline.get("scope") != dataset.scope:
+        add(
+            "row count did not drop",
+            WARN,
+            True,
+            f"{rows:,} rows; region changed since the last good run, baseline reset",
+            f"region: {dataset.scope}",
+        )
+    elif baseline:
         prev = baseline["row_count"]
         change = (rows - prev) / prev if prev else 0.0
         add(
@@ -460,7 +471,11 @@ def update_baseline(
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(
-        json.dumps({"row_count": int(rows), "run_at": run_at.isoformat(timespec="seconds")}, indent=2)
+        json.dumps(
+            {"row_count": int(rows), "run_at": run_at.isoformat(timespec="seconds")}
+            | ({"scope": dataset.scope} if dataset.scope else {}),
+            indent=2,
+        )
     )
     tmp.replace(path)
 

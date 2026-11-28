@@ -1,5 +1,6 @@
 """Tests for the California intensity ingest, the clean step and its quality checks (no network)."""
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import duckdb
@@ -131,10 +132,54 @@ def test_quality_checks_pass_on_a_good_build(tmp_path):
         ({"mmi": 14.0}, "ShakeMap MMI is on the I-XII scale"),
         ({"felt": -3}, "felt reports not negative"),
         ({"alert": "purple"}, "PAGER alert is a known level"),
-        ({"lat": 20.0}, "inside the California bounding box"),
     ],
 )
 def test_quality_checks_catch_bad_values(tmp_path, bad, check):
     build_layer(tmp_path, [[feature("ci1", NOW - timedelta(hours=5), **bad)]])
     result = next(r for r in checks.run_checks(tmp_path, NOW, dataset=checks.INTENSITY) if r.check == check)
     assert not result.passed and result.severity == checks.ERROR
+
+
+def test_bounding_box_check_is_a_backstop(tmp_path, monkeypatch):
+    # The clean step normally leaves out-of-box rows out; if it ever stopped, the check catches it.
+    monkeypatch.setattr(clean_intensity, "SCOPE", None)
+    build_layer(tmp_path, [[feature("or1", NOW - timedelta(hours=5), lat=44.5, lon=-122.0)]])
+    result = next(
+        r
+        for r in checks.run_checks(tmp_path, NOW, dataset=checks.INTENSITY)
+        if r.check == "inside the California bounding box"
+    )
+    assert not result.passed and result.severity == checks.ERROR
+
+
+def test_narrowing_the_region_keeps_old_raw_out_of_clean_and_resets_the_baseline(tmp_path):
+    """The Nov 2026 failure: raw still held a pull from the wider West Coast box, and the
+    old baseline counted those rows."""
+    oregon = feature("uw1", NOW - timedelta(days=3), lat=44.5, lon=-122.0)
+    ca = [feature(f"ci{i}", NOW - timedelta(hours=5 + i)) for i in range(3)]
+    summary = build_layer(tmp_path, [[oregon, *ca]])
+    assert summary["outside_scope"] == 1 and summary["clean_rows"] == 3
+    assert summary["dropped"] == {}  # out of scope is not a rejection
+
+    # A baseline from before the region changed: no scope, and it counted the Oregon row.
+    state = tmp_path / "state" / checks.INTENSITY.baseline_file
+    state.write_text(json.dumps({"row_count": 4, "run_at": "2026-11-28T20:45:00+00:00"}))
+
+    results = checks.run_checks(tmp_path, NOW, dataset=checks.INTENSITY)
+    assert [r.check for r in results if r.blocking] == []
+    volume = next(r for r in results if r.check == "row count did not drop")
+    assert volume.passed and volume.severity == checks.WARN and "region changed" in volume.observed
+
+    # Once this run passes, the new baseline carries the region, so the next run compares normally.
+    checks.update_baseline(tmp_path, results, NOW, checks.INTENSITY)
+    assert json.loads(state.read_text()) == {
+        "row_count": 3,
+        "run_at": NOW.isoformat(timespec="seconds"),
+        "scope": checks.INTENSITY.scope,
+    }
+    volume = next(
+        r
+        for r in checks.run_checks(tmp_path, NOW, dataset=checks.INTENSITY)
+        if r.check == "row count did not drop"
+    )
+    assert volume.severity == checks.ERROR and volume.passed and "3 vs 3" in volume.observed

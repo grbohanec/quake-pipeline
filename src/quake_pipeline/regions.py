@@ -24,6 +24,12 @@ CALIFORNIA_OUTLINE = [  # (lat, lon), clockwise from the northwest corner
 ]
 
 
+def bbox_sql(bbox: dict, lat: str = "latitude", lon: str = "longitude") -> str:
+    """SQL condition: the point is inside the box."""
+    (lat0, lat1), (lon0, lon1) = bbox["lat"], bbox["lon"]
+    return f"({lat} BETWEEN {lat0} AND {lat1} AND {lon} BETWEEN {lon0} AND {lon1})"
+
+
 def inside_sql(outline: list[tuple[float, float]], lat: str = "latitude", lon: str = "longitude") -> str:
     """SQL condition: the point is inside the polygon (ray casting: an odd number of edge crossings).
 

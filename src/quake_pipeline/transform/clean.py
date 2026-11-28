@@ -102,9 +102,15 @@ def build(
     columns: dict = COLUMNS,
     checks: list = CHECKS,
     summary_file: str = SUMMARY_FILE,
+    scope: str | None = None,
 ) -> dict:
     """Build data/clean/<source>/ from data/raw/<source>/. The defaults build the main USGS layer;
-    the California intensity layer (transform.clean_intensity) reuses the same steps."""
+    the California intensity layer (transform.clean_intensity) reuses the same steps.
+
+    scope: optional SQL condition limiting the clean layer to the region it covers now. Raw
+    keeps every pull, including any from an earlier, wider region; rows outside the scope are
+    left out of clean and counted in the summary as outside_scope, not as rejected rows.
+    """
     raw_glob = (data_dir / "raw" / source / "*" / "*.parquet").as_posix()
     out_dir = data_dir / "clean" / source
     tmp_dir = data_dir / "clean" / f"_{source}_building"
@@ -114,7 +120,11 @@ def build(
     con = duckdb.connect()
     con.execute("SET TimeZone = 'UTC'")
     con.execute("SET enable_progress_bar = false")  # keep CI logs readable
-    con.execute(f"CREATE TEMP VIEW typed AS {_typed_select(raw_glob, columns)}")
+    con.execute(f"CREATE TEMP VIEW typed_all AS {_typed_select(raw_glob, columns)}")
+    # Rows with no location stay in scope, so the checks below still report them as rejected.
+    in_scope = f"coalesce({scope}, true)" if scope else "true"
+    outside_scope = con.execute(f"SELECT count(*) FROM typed_all WHERE NOT {in_scope}").fetchone()[0]
+    con.execute(f"CREATE TEMP VIEW typed AS SELECT * FROM typed_all WHERE {in_scope}")
 
     raw_rows = con.execute("SELECT count(*) FROM typed").fetchone()[0]
 
@@ -156,7 +166,8 @@ def build(
     tmp_dir.rename(out_dir)
 
     summary = {
-        "raw_rows": raw_rows,
+        "raw_rows": raw_rows,  # in scope
+        "outside_scope": outside_scope,
         "duplicates_removed": raw_rows - unique_rows,
         "dropped": dropped,
         "clean_rows": clean_rows,
@@ -164,6 +175,8 @@ def build(
     }
     # Saved next to the ingest state so the quality checks can audit this build.
     _write_json(data_dir / "state" / summary_file, summary)
+    if scope:
+        log.info("Outside scope:       %d  (in raw, left out of clean)", outside_scope)
     log.info("Raw rows:            %d", raw_rows)
     log.info("Duplicates removed:  %d", summary["duplicates_removed"])
     for reason, n in dropped.items():
