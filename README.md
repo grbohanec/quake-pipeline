@@ -3,9 +3,9 @@
 [![CI](https://github.com/grbohanec/quake-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/grbohanec/quake-pipeline/actions/workflows/ci.yml)
 [![Daily refresh](https://github.com/grbohanec/quake-pipeline/actions/workflows/daily-refresh.yml/badge.svg)](https://github.com/grbohanec/quake-pipeline/actions/workflows/daily-refresh.yml)
 
-An automated data pipeline that pulls every M2.0+ earthquake since 1880 from the [USGS Earthquake API](https://earthquake.usgs.gov/fdsnws/event/1/) (about 1.55 million events), plus every earthquake the [Japan Meteorological Agency](https://www.data.jma.go.jp/eqev/data/bulletin/hypo.html) (JMA) has located since 1919, cleans them into partitioned Parquet on S3, and refreshes itself every morning. The two sources are linked, so each Japanese quake can be traced to its USGS record. Each day's build must pass 14 data quality checks before it is published, so a bad run never reaches the queryable data. The full history is queryable with SQL in Amazon Athena, for a few cents a month, and a [live dashboard](https://grbohanec.github.io/quake-pipeline/) is rebuilt from it every morning. The AWS infrastructure is defined in Terraform, and every step also runs in a Docker container.
+An automated data pipeline that pulls every M2.0+ earthquake since 1880 from the [USGS Earthquake API](https://earthquake.usgs.gov/fdsnws/event/1/) (about 1.55 million events), plus every earthquake the [Japan Meteorological Agency](https://www.data.jma.go.jp/eqev/data/bulletin/hypo.html) (JMA) has located since 1919, cleans them into partitioned Parquet on S3, and refreshes itself every morning. The two sources are linked, so each Japanese quake can be traced to its USGS record. A third source adds shaking intensity (MMI) for US West Coast quakes. Each day's build must pass 14 data quality checks before it is published, so a bad run never reaches the queryable data. The full history is queryable with SQL in Amazon Athena, for a few cents a month, and a [live dashboard](https://grbohanec.github.io/quake-pipeline/) is rebuilt from it every morning. The AWS infrastructure is defined in Terraform, and every step also runs in a Docker container.
 
-**[→ Live dashboard](https://grbohanec.github.io/quake-pipeline/)**: recent earthquakes on a map of tectonic plate boundaries, daily trends, the year's strongest quakes, a Japan section from JMA data (with shindo, the felt-shaking scale), and the pipeline's own health.
+**[→ Live dashboard](https://grbohanec.github.io/quake-pipeline/)**: recent earthquakes on a map of tectonic plate boundaries, daily trends, the year's strongest quakes, a Japan section from JMA data (with shindo, the felt-shaking scale), a US West Coast section, and the pipeline's own health.
 
 This is the rebuilt version of my [Earthquake Severity Prediction Project](https://github.com/grbohanec/Earthquake-Severity-Prediction-Project). That was a one-time Spark notebook on 51 hand-downloaded CSVs that stopped at June 2024; this one ingests automatically and stays current.
 
@@ -15,10 +15,12 @@ This is the rebuilt version of my [Earthquake Severity Prediction Project](https
 flowchart LR
     usgs[USGS Event API] -->|new + revised events| ingest
     jma[JMA catalog,<br/>daily lists, feed] --> ingestj
+    usgsgeo[USGS GeoJSON<br/>West Coast] --> ingesti
 
     subgraph gha [GitHub Actions, daily 06:17 JST]
         ingest[Ingest<br/>Python] --> clean[Clean<br/>DuckDB] --> dq{Quality<br/>checks}
         ingestj[Ingest JMA] --> cleanj[Clean JMA<br/>+ link to USGS] --> dqj{JMA<br/>checks}
+        ingesti[Ingest<br/>intensity] --> cleani[Clean<br/>intensity] --> dqi{Intensity<br/>checks}
         clean --> cleanj
     end
 
@@ -33,6 +35,7 @@ flowchart LR
     ingest <-->|watermark| state
     dq -->|pass: publish| cleaned
     dqj -->|pass: publish| cleaned
+    dqi -->|pass: publish| cleaned
     dq -.->|fail: alert, keep last good build| alert[Email / Slack]
     dq -->|results| dqres[(data/dq)]
     cleaned --> athena[Athena SQL]
@@ -47,7 +50,7 @@ flowchart LR
 4. **Athena** queries the clean Parquet files in place, plus the history of every quality check.
 5. **Gold** builds small summary tables from the published data, and the **dashboard** on GitHub Pages is redeployed with them.
 
-JMA goes through the same ingest, clean, check and publish steps separately, so a problem with one source never stops the other from updating.
+JMA and West Coast intensity go through the same ingest, clean, check and publish steps separately, so a problem with one source never stops the others from updating.
 
 ## Example
 
@@ -153,6 +156,25 @@ quake-dq --dataset jma
 - **English place names.** Daily lists only have Japanese region names, so each quake takes the catalog's most common English name for its ~10 km map cell (or a neighbouring cell).
 - **Linking to USGS.** The agencies share no id, so `quake-match` pairs records whose times are within 16 s and epicenters within 100 km, keeping a pair only if each is the other's closest match. That makes cross-source questions answerable, such as how much of Japan's activity USGS sees, and how JMA's magnitude scale (Mj) compares with USGS's for the same quakes.
 
+### West Coast shaking intensity (MMI)
+
+The main ingest reads USGS's CSV format, which has no intensity. The GeoJSON format of the same API adds it, so a small second ingest pulls West Coast quakes (M2.5+) in that format:
+
+| Field | Meaning |
+| --- | --- |
+| `mmi` | ShakeMap's maximum Modified Mercalli Intensity (I to XII), computed from instrument recordings. The US counterpart of shindo. |
+| `cdi` | The same scale, from "Did You Feel It?" (DYFI) public reports |
+| `felt` | Number of DYFI reports |
+| `alert` | PAGER alert level (green to red), for damaging quakes |
+
+```bash
+quake-ingest-usgs-intensity --days 45   # or --since 2000-01-01 to backfill, one year per request
+quake-clean-intensity                   # -> data/clean/usgs_intensity/
+quake-dq --dataset intensity
+```
+
+ShakeMap and DYFI keep being revised for days after a quake as recordings and reports arrive, so each run pulls the last 45 days again and the clean step keeps the newest version of each event (the same step as the main USGS layer, with extra columns). The dashboard shows ShakeMap's value where there is one, and the DYFI value otherwise.
+
 ### Data quality
 
 ```bash
@@ -184,6 +206,8 @@ Audits the clean layer and exits with code 1 if any error-level check fails, whi
 | Felt-earthquake reports unique; feed fresh (< 72h) | error / warn | a broken feed snapshot |
 | M5+ JMA quakes near Japan are also in USGS (≥ 90%) | warn | the two sources or the matching drifting apart |
 
+**Intensity checks** (`--dataset intensity`) use the same checks, plus: every quake is inside the West Coast box; MMI and DYFI intensity are on the I–XII scale; felt-report counts aren't negative; PAGER alerts are a known level (all errors). Freshness allows 96 hours.
+
 Thresholds are options: `--freshness-hours`, `--max-volume-drop`, `--max-drop-rate`. The last good run's row count is kept in `data/state/quality.json` and only moves forward when a run passes.
 
 ### Gold layer and dashboard
@@ -192,9 +216,9 @@ Thresholds are options: `--freshness-hours`, `--max-volume-drop`, `--max-drop-ra
 quake-gold --site-dir site/data
 ```
 
-Builds one small table per dashboard question from the clean layer and the quality check history: headline numbers, M2.5+ quakes from the last 30 days, quakes per day over 90 complete days (quiet days included as 0, so an outage shows as a dip), the year's strongest quakes, the last 30 pipeline runs, and for the Japan section: JMA's quakes near Japan in the last 30 days, recent felt quakes with shindo, the felt quakes with the strongest shaking in the last 30 days (ranked by shindo, then magnitude), and how many of JMA's quakes USGS also has, by magnitude. Each is written as Parquet to `data/gold/` (for Athena) and, with `--site-dir`, as JSON for the page.
+Builds one small table per dashboard question from the clean layer and the quality check history: headline numbers, M2.5+ quakes from the last 30 days, quakes per day over 90 complete days (quiet days included as 0, so an outage shows as a dip), the year's strongest quakes, the last 30 pipeline runs, and for the Japan section: JMA's quakes near Japan in the last 30 days, recent felt quakes with shindo, the felt quakes with the strongest shaking in the last 30 days (ranked by shindo, then magnitude), and how many of JMA's quakes USGS also has, by magnitude; and for the West Coast section (California, Oregon, Washington and offshore, from USGS): the last 30 days' quakes compared with a typical 30 days over the past year, the strongest of them, quakes per day over 90 days, which regional seismic network located them, and their shaking intensity (MMI) with the most recent felt quakes. Each is written as Parquet to `data/gold/` (for Athena) and, with `--site-dir`, as JSON for the page.
 
-The dashboard ([`site/`](site/)) is a static page: plain HTML, CSS and JavaScript, with [Leaflet](https://leafletjs.com/) for the maps. Quakes are sized by magnitude on both maps and colored by magnitude, or on the Japan map optionally by depth, which shows the Pacific plate deepening as it dives west under Japan. Plate boundaries come from the PB2002 model (Bird, 2003), grouped into subduction, other convergent, divergent and transform; [`scripts/build_basemap.py`](scripts/build_basemap.py) rebuilds the committed map layers.
+The dashboard ([`site/`](site/)) is a static page: plain HTML, CSS and JavaScript, with [Leaflet](https://leafletjs.com/) for the maps. Quakes are sized by magnitude on every map and colored by magnitude, or on the Japan map optionally by depth, which shows the Pacific plate deepening as it dives west under Japan. The regional maps label major cities, drawn under the quakes so they never block a hover. Plate boundaries come from the PB2002 model (Bird, 2003), grouped into subduction, other convergent, divergent and transform; [`scripts/build_basemap.py`](scripts/build_basemap.py) rebuilds the committed map layers.
 
 ## How it works
 
@@ -208,6 +232,8 @@ The dashboard ([`site/`](site/)) is a static page: plain HTML, CSS and JavaScrip
 [`daily-refresh.yml`](.github/workflows/daily-refresh.yml) runs every day at 06:17 Tokyo time, and on demand from the Actions tab. It downloads `data/raw` and `data/state` from S3, runs an incremental ingest, rebuilds the clean layer, runs the quality checks, and publishes the clean layer to S3 only if they pass (write, audit, publish). It then builds the gold tables and redeploys the dashboard to GitHub Pages, so the page only ever shows data that passed the checks.
 
 **JMA** runs in the same workflow after USGS is published. Its steps can fail without stopping USGS or the dashboard: a failed JMA build isn't published, the dashboard uses the last good JMA copy from S3, and the run is still marked failed so the alert fires. JMA is set up once by running the **JMA backfill** workflow ([`jma-backfill.yml`](.github/workflows/jma-backfill.yml)) from the Actions tab; until then the daily run skips it.
+
+**West Coast intensity** runs the same way after JMA, needs no setup (each run pulls the last 45 days), and is isolated the same way: if it fails, the dashboard uses the last good copy from S3 and the run is marked failed.
 
 **Alerts:** GitHub emails the workflow owner when a scheduled run fails. For a chat alert too, add a Slack or Discord incoming-webhook URL as the secret `ALERT_WEBHOOK_URL`; the message says whether the quality checks failed or the pipeline errored, and links to the run.
 
@@ -271,9 +297,12 @@ This needs AWS credentials with admin rights; the pipeline's own key can't (and 
 src/quake_pipeline/
   ingest/usgs.py          USGS API -> raw layer
   ingest/jma.py           JMA catalog, daily lists and feed -> raw layer
+  ingest/usgs_intensity.py  USGS GeoJSON (MMI, DYFI) for the West Coast -> raw layer
   transform/clean.py      raw layer -> clean layer (USGS)
   transform/clean_jma.py  raw layer -> clean layer (JMA), stitching its three sources
+  transform/clean_intensity.py  raw layer -> clean layer (West Coast intensity)
   transform/match.py      links JMA earthquakes to the same USGS earthquakes
+  regions.py              map regions shared by the ingest steps and the dashboard
   quality/checks.py       quality checks that gate publishing
   gold/build.py           clean layer -> gold tables for the dashboard
 site/                     the dashboard (static HTML/CSS/JS + map layers)
@@ -297,6 +326,8 @@ Dockerfile                container image that runs any pipeline step
 - [x] JMA source for small earthquakes in Japan, linked to USGS
 - [ ] Severity model rebuilt on the clean layer
 - [x] Dashboard on GitHub Pages, with a Japan section from JMA
+- [x] US West Coast section, from USGS, with shaking intensity (MMI)
+- [ ] SCEDC relocated catalog for Southern California, as a second West Coast source
 - [x] Container image for every step
 - [x] AWS infrastructure in Terraform, with cost guardrails
 

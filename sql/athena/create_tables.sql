@@ -151,3 +151,38 @@ CREATE EXTERNAL TABLE IF NOT EXISTS quakes.jma_usgs_matches (
 )
 STORED AS PARQUET
 LOCATION 's3://gabe-quake-pipeline/data/clean/jma_usgs_matches/';
+
+-- US West Coast earthquakes (M2.5+) with shaking intensity, from the USGS GeoJSON feed.
+-- mmi: ShakeMap's maximum Modified Mercalli Intensity (I-XII, from instruments), the US
+-- counterpart of JMA's shindo. cdi: the same scale from "Did You Feel It?" public reports.
+CREATE EXTERNAL TABLE IF NOT EXISTS quakes.usgs_intensity (
+    event_id       string,
+    event_time     timestamp,
+    updated_at     timestamp,
+    latitude       double,
+    longitude      double,
+    depth_km       double,
+    mag            double,
+    mag_type       string,
+    place          string,
+    event_type     string,
+    network        string,
+    review_status  string,
+    mmi            double,
+    cdi            double,
+    felt           int,        -- number of DYFI reports
+    alert          string,     -- PAGER level: green, yellow, orange, red
+    sig            int,        -- USGS significance score
+    tsunami        int,
+    source         string,
+    ingested_at    string
+)
+PARTITIONED BY (year int)
+STORED AS PARQUET
+LOCATION 's3://gabe-quake-pipeline/data/clean/usgs_intensity/'
+TBLPROPERTIES (
+    'projection.enabled'        = 'true',
+    'projection.year.type'      = 'integer',
+    'projection.year.range'     = '2000,2100',
+    'storage.location.template' = 's3://gabe-quake-pipeline/data/clean/usgs_intensity/year=${year}/'
+);

@@ -17,6 +17,25 @@ WHERE year >= year(current_date) - 10
 ORDER BY mag DESC
 LIMIT 20;
 
+-- US West Coast: quakes per regional network in the last 30 days. USGS merges the
+-- regional networks' catalogs; `network` is the one that located each quake (ci, nc, uw, ...).
+SELECT network, count(*) AS quakes, max(mag) AS max_mag
+FROM quakes.usgs_events
+WHERE year >= year(current_date) - 1
+  AND event_time > current_timestamp - INTERVAL '30' DAY
+  AND latitude BETWEEN 32 AND 49.5
+  AND longitude BETWEEN -128 AND -114
+GROUP BY network
+ORDER BY quakes DESC;
+
+-- US West Coast: most strongly felt quakes recently, on the Modified Mercalli scale (I-XII).
+SELECT event_time, mag, place, mmi, cdi, felt, alert
+FROM quakes.usgs_intensity
+WHERE year >= year(current_date) - 1
+  AND coalesce(mmi, cdi) IS NOT NULL
+ORDER BY coalesce(mmi, cdi) DESC, mag DESC
+LIMIT 20;
+
 -- Most recent events (checks the daily refresh is working)
 SELECT event_time, mag, place, updated_at
 FROM quakes.usgs_events

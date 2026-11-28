@@ -10,8 +10,8 @@ So a bad build (an upstream schema change, a stalled feed, a bug in the cleaning
 SQL) fails the run loudly and Athena keeps serving yesterday's good data.
 
 Each source is its own dataset with its own audit and publish step
-(`--dataset usgs` or `--dataset jma`), so a JMA outage never stops the USGS data
-from being published, and the reverse.
+(`--dataset usgs`, `--dataset jma` or `--dataset intensity`), so an outage in one
+source never stops another from being published.
 
 Known issues: some source records are odd but correct to keep (e.g. a USGS record
 with an impossible timestamp). Once a person has reviewed one, it is listed in
@@ -44,7 +44,8 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from quake_pipeline.transform import clean_jma, match
+from quake_pipeline.regions import WEST_COAST_BBOX
+from quake_pipeline.transform import clean_intensity, clean_jma, match
 from quake_pipeline.transform.clean import COLUMNS, SUMMARY_FILE
 
 log = logging.getLogger(__name__)
@@ -129,7 +130,39 @@ JMA = Dataset(
     ),
 )
 
-DATASETS = {d.name: d for d in (USGS, JMA)}
+(_wlat0, _wlat1), (_wlon0, _wlon1) = WEST_COAST_BBOX["lat"], WEST_COAST_BBOX["lon"]
+INTENSITY = Dataset(
+    name="intensity",
+    clean_dir="usgs_intensity",
+    schema={c: _DUCKDB_TYPES.get(t, t) for c, t in clean_intensity.COLUMNS.values()}
+    | {"source": "VARCHAR", "ingested_at": "VARCHAR", "year": "BIGINT"},
+    required=["event_id", "event_time", "latitude", "longitude", "mag"],
+    row_checks=[
+        (
+            "inside the West Coast box",
+            ERROR,
+            f"latitude NOT BETWEEN {_wlat0} AND {_wlat1} OR longitude NOT BETWEEN {_wlon0} AND {_wlon1}",
+            "0 rows",
+        ),
+        ("magnitude in range", ERROR, "mag NOT BETWEEN -2 AND 10", "-2..10"),
+        ("ShakeMap MMI is on the I-XII scale", ERROR, "mmi NOT BETWEEN 0 AND 12", "0..12 or none"),
+        ("DYFI intensity is on the I-XII scale", ERROR, "cdi NOT BETWEEN 0 AND 12", "0..12 or none"),
+        ("felt reports not negative", ERROR, "felt < 0", "0 rows"),
+        (
+            "PAGER alert is a known level",
+            ERROR,
+            "alert NOT IN ('green', 'yellow', 'orange', 'red')",
+            "green..red or none",
+        ),
+        ("year partition matches event_time", ERROR, "year <> year(event_time)", "0 mismatches"),
+    ],
+    summary_file=clean_intensity.SUMMARY_FILE,
+    baseline_file="quality_intensity.json",
+    # M2.5+ quakes happen on the West Coast most days; four days with none means a stalled pull.
+    thresholds=Thresholds(freshness_hours=96),
+)
+
+DATASETS = {d.name: d for d in (USGS, JMA, INTENSITY)}
 
 # Kept for backwards compatibility with code that imported these names.
 EXPECTED_SCHEMA = USGS.schema
