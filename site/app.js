@@ -252,7 +252,7 @@ function niceStep(max, target = 4) {
   return [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= raw);
 }
 
-function drawDailyChart(days, chartId = "daily-chart", tableId = "daily-table") {
+function dracaDailyChart(days, chartId = "daily-chart", tableId = "daily-table") {
   const box = document.getElementById(chartId);
   const data = days.map(([day, n]) => ({ date: new Date(`${day}T00:00:00Z`), n }));
 
@@ -347,7 +347,7 @@ function drawDailyChart(days, chartId = "daily-chart", tableId = "daily-table") 
   new ResizeObserver(render).observe(box);
 }
 
-function drawStrongest(table, year) {
+function dracaStrongest(table, year) {
   setText("strong-year", String(year));
   const fmtWhen = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tokyo", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const tbody = document.querySelector("#strong-table tbody");
@@ -379,11 +379,11 @@ const JAPAN_PLATES = [
   { name: "Amur\nPlate", at: [39.5, 132.5] },
 ];
 
-// Rough label positions for the plates that meet along the US West Coast.
-const WEST_COAST_PLATES = [
-  { name: "Pacific\nPlate", at: [35.0, -125.2] },
-  { name: "North American\nPlate", at: [43.5, -117.0] },
-  { name: "Juan de Fuca\nPlate", at: [44.6, -126.6] },
+// Rough label positions for the plates that meet in California. (The Gorda plate, off Cape
+// Mendocino, is only a sliver at the map's top-left corner, so the description names it instead.)
+const CALIFORNIA_PLATES = [
+  { name: "Pacific\nPlate", at: [34.6, -123.6] },
+  { name: "North American\nPlate", at: [41.0, -118.6] },
 ];
 
 // Major cities, so readers can tell where the quakes are.
@@ -400,18 +400,18 @@ const JAPAN_CITIES = [
   { name: "Kagoshima", at: [31.6, 130.56] },
   { name: "Naha", at: [26.21, 127.68] },
 ];
-const WEST_COAST_CITIES = [
-  { name: "Seattle", at: [47.61, -122.33] },
-  { name: "Spokane", at: [47.66, -117.43] },
-  { name: "Portland", at: [45.52, -122.68] },
+const CALIFORNIA_CITIES = [
   { name: "Eureka", at: [40.8, -124.16] },
-  { name: "Reno", at: [39.53, -119.81] },
+  { name: "Redding", at: [40.59, -122.39] },
   { name: "Sacramento", at: [38.58, -121.49] },
-  { name: "San Francisco", at: [37.77, -122.42] },
+  { name: "San Francisco", at: [37.77, -122.42], side: "left" },
+  { name: "San Jose", at: [37.34, -121.89] },
   { name: "Fresno", at: [36.74, -119.79] },
-  { name: "Las Vegas", at: [36.17, -115.14] },
+  { name: "Bakersfield", at: [35.37, -119.02] },
+  { name: "Santa Barbara", at: [34.42, -119.7], side: "left" },
   { name: "Los Angeles", at: [34.05, -118.24] },
-  { name: "San Diego", at: [32.72, -117.16] },
+  { name: "Palm Springs", at: [33.83, -116.55], side: "below" },
+  { name: "San Diego", at: [32.72, -117.16], side: "left" },
 ];
 
 const REGIONS = {
@@ -419,9 +419,9 @@ const REGIONS = {
     el: "japan-map", fit: [[24.5, 125], [47.5, 148]], maxBounds: [[18, 112], [52, 160]], labels: JAPAN_PLATES,
     cities: JAPAN_CITIES,
   },
-  west: {
-    el: "west-map", fit: [[32, -127.5], [49.5, -114]], maxBounds: [[26, -140], [54, -104]], labels: WEST_COAST_PLATES,
-    cities: WEST_COAST_CITIES, local: "pacific",
+  california: {
+    el: "ca-map", fit: [[32.3, -126.4], [42.2, -113.8]], maxBounds: [[28, -134], [46, -108]], labels: CALIFORNIA_PLATES,
+    cities: CALIFORNIA_CITIES, local: "pacific",
   },
 };
 
@@ -563,7 +563,7 @@ const fmtFeltWhen = new Intl.DateTimeFormat("en-US", {
 });
 
 // One row per felt quake: when, shindo badge, magnitude, where. Used by both felt tables.
-function drawFeltTable(selector, table) {
+function dracaFeltTable(selector, table) {
   document.querySelector(selector).replaceChildren(
     ...rowsToObjects(table).map((q) => {
       const tr = document.createElement("tr");
@@ -611,10 +611,10 @@ function drawJapanSide(table, felt, shaking, coverage) {
     );
   }
 
-  drawFeltTable("#japan-table tbody", felt);
+  dracaFeltTable("#japan-table tbody", felt);
   if (shaking) {
     document.getElementById("shaking-block").hidden = false;
-    drawFeltTable("#shaking-table tbody", shaking);
+    dracaFeltTable("#shaking-table tbody", shaking);
     document.getElementById("shaking-empty").hidden = shaking.rows.length > 0;
   }
 
@@ -701,14 +701,14 @@ function fillQuakeTable(selector, quakes, cells) {
   );
 }
 
-function drawWestCoastSide(table, strongest, networks, felt) {
+function drawCaliforniaSide(table, strongest, networks, felt) {
   const fmt = (n) => n.toLocaleString("en-US");
-  setText("wc-count", fmt(table.total));
+  setText("ca-count", fmt(table.total));
   if (table.typical_30d != null) {
     // Flag a busy month (a swarm or aftershock sequence) against the past year's average.
     const ratio = table.typical_30d ? table.total / table.typical_30d : null;
     setText(
-      "wc-count-note",
+      "ca-count-note",
       ratio != null && ratio >= 1.5
         ? `M2.0+, ${ratio.toFixed(1)}× a typical 30 days (${fmt(table.typical_30d)})`
         : `M2.0+; a typical 30 days has ${fmt(table.typical_30d)}`,
@@ -716,18 +716,18 @@ function drawWestCoastSide(table, strongest, networks, felt) {
   }
   const top = rowsToObjects(strongest)[0];
   if (top) {
-    setText("wc-max", `M${top.mag.toFixed(1)}`);
-    setText("wc-max-note", top.place || "");
-    document.getElementById("wc-max-note").title = top.place || "";
+    setText("ca-max", `M${top.mag.toFixed(1)}`);
+    setText("ca-max-note", top.place || "");
+    document.getElementById("ca-max-note").title = top.place || "";
   }
-  fillQuakeTable("#wc-strong-table tbody", rowsToObjects(strongest), (q) => [
+  fillQuakeTable("#ca-strong-table tbody", rowsToObjects(strongest), (q) => [
     ["when", fmtPacificWhen.format(new Date(q.time))],
     ["num mag", q.mag.toFixed(1)],
     ["", q.place || "Unknown location"],
   ]);
   if (felt && felt.has_intensity) {
-    document.getElementById("wc-felt-block").hidden = false;
-    fillQuakeTable("#wc-felt-table tbody", rowsToObjects(felt), (q) => [
+    document.getElementById("ca-felt-block").hidden = false;
+    fillQuakeTable("#ca-felt-table tbody", rowsToObjects(felt), (q) => [
       ["when", fmtPacificWhen.format(new Date(q.time))],
       ["num mag", q.mag.toFixed(1)],
       ["", q.place || "Unknown location"],
@@ -735,9 +735,9 @@ function drawWestCoastSide(table, strongest, networks, felt) {
     ]);
   }
   // Until the intensity source has run, there is no MMI to explain.
-  document.getElementById("wc-mmi-note").hidden = !strongest.has_intensity;
+  document.getElementById("ca-mmi-note").hidden = !strongest.has_intensity;
   fillTable(
-    "#wc-network-table tbody",
+    "#ca-network-table tbody",
     rowsToObjects(networks).map((n) => [
       ["", `${n.name} (${n.network.toUpperCase()})`],
       ["num", fmt(n.quakes)],
@@ -833,8 +833,8 @@ async function main() {
   ]);
   drawTiles(summary);
   const [daily, strongest] = await Promise.all([getJSON("data/daily_counts.json"), getJSON("data/strongest_this_year.json")]);
-  drawDailyChart(daily.rows);
-  drawStrongest(strongest, strongest.year);
+  dracaDailyChart(daily.rows);
+  dracaStrongest(strongest, strongest.year);
   const [runs, latestChecks] = await Promise.all([getJSON("data/pipeline_runs.json"), getJSON("data/latest_checks.json")]);
   drawHealth(runs, latestChecks);
   // The Japan section is built from JMA data; until that source exists the page hides it.
@@ -850,20 +850,20 @@ async function main() {
     drawJapanSide(japan, felt, shaking, coverage);
     setupColorToggle(buildRegionMap(REGIONS.japan, land, plates, rowsToObjects(japan)));
   }
-  // The West Coast section comes from USGS; older deploys without its files keep it hidden.
-  const west = await getJSON("data/west_coast_quakes.json").catch(() => null);
-  if (west) {
-    const [wStrong, wDaily, wNets, wFelt] = await Promise.all([
-      getJSON("data/west_coast_strongest.json"),
-      getJSON("data/west_coast_daily.json"),
-      getJSON("data/west_coast_networks.json"),
-      getJSON("data/west_coast_felt.json").catch(() => null),
+  // The California section comes from USGS; older deploys without its files keep it hidden.
+  const ca = await getJSON("data/california_quakes.json").catch(() => null);
+  if (ca) {
+    const [caStrong, caDaily, caNets, caFelt] = await Promise.all([
+      getJSON("data/california_strongest.json"),
+      getJSON("data/california_daily.json"),
+      getJSON("data/california_networks.json"),
+      getJSON("data/california_felt.json").catch(() => null),
     ]);
-    document.querySelector(".card.west-coast").hidden = false;
-    drawRegionLegend("west-legend");
-    drawWestCoastSide(west, wStrong, wNets, wFelt);
-    drawDailyChart(wDaily.rows, "wc-daily-chart", "wc-daily-table");
-    buildRegionMap(REGIONS.west, land, plates, rowsToObjects(west));
+    document.querySelector(".card.california").hidden = false;
+    drawRegionLegend("ca-legend");
+    drawCaliforniaSide(ca, caStrong, caNets, caFelt);
+    dracaDailyChart(caDaily.rows, "ca-daily-chart", "ca-daily-table");
+    buildRegionMap(REGIONS.california, land, plates, rowsToObjects(ca));
   }
   const quakes = rowsToObjects(recent);
 

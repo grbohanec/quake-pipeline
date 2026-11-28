@@ -1,11 +1,11 @@
-"""Build the clean layer for West Coast shaking intensity (from ingest.usgs_intensity).
+"""Build the clean layer for California shaking intensity (from ingest.usgs_intensity).
 
 Same steps as the main USGS clean layer (typed, newest version of each event,
 sanity checks, partitioned by year), with the intensity columns added. Every
 run re-pulls the last 45 days, so most events appear many times in raw; only
 the newest revision is kept.
 
-clean/usgs_intensity/year=YYYY/   one row per West Coast earthquake (M2.5+), with
+clean/usgs_intensity/year=YYYY/   one row per California earthquake (M2.5+), with
                                   ShakeMap MMI, DYFI intensity and felt-report count
                                   where USGS has them
 """
@@ -48,7 +48,7 @@ def build(data_dir: Path) -> dict:
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(description="Build the clean West Coast intensity layer from raw files.")
+    p = argparse.ArgumentParser(description="Build the clean California intensity layer from raw files.")
     p.add_argument("--data-dir", type=Path, default=Path("data"))
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

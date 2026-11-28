@@ -179,13 +179,13 @@ details.table-view { margin-top: 10px; font-size: 13px; color: var(--text-second
 details.table-view summary { cursor: pointer; }
 details.table-view .table-scroll { max-height: 240px; overflow-y: auto; margin-top: 8px; }
 
-/* Regional sections: Japan, West Coast */
+/* Regional sections: Japan, California */
 .region-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; }
 @media (max-width: 960px) { .region-grid { grid-template-columns: minmax(0, 1fr); } }
 .region-map { height: 520px; border-radius: 8px; background: var(--surface); }
 @media (max-width: 700px) { .region-map { height: 420px; } }
-/* The West Coast is long and narrow: a taller map keeps Washington to Baja at a readable zoom. */
-@media (min-width: 961px) { #west-map { height: 640px; } }
+/* California is long and narrow: a taller map keeps the whole state at a readable zoom. */
+@media (min-width: 961px) { #ca-map { height: 600px; } }
 .plate-label { color: var(--text-muted); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; text-align: center; line-height: 1.2; }
 .legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .mini-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
@@ -195,14 +195,14 @@ details.table-view .table-scroll { max-height: 240px; overflow-y: auto; margin-t
 .mini-stats .note { color: var(--text-muted); font-size: 12px; }
 .region h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
 .region h3.spaced { margin-top: 20px; }
-/* West Coast: the network table sits under the map on wide screens, after the side tables on narrow ones. */
-.west-grid { grid-template-areas: "map side" "nets side"; grid-template-rows: auto 1fr; row-gap: 0; }
-.west-map-col { grid-area: map; }
-.west-side { grid-area: side; }
-.west-networks { grid-area: nets; margin-top: 24px; }
+/* California: the network table sits under the map on wide screens, after the side tables on narrow ones. */
+.ca-grid { grid-template-areas: "map side" "nets side"; grid-template-rows: auto 1fr; row-gap: 0; }
+.ca-map-col { grid-area: map; }
+.ca-side { grid-area: side; }
+.ca-networks { grid-area: nets; margin-top: 24px; }
 @media (max-width: 960px) {
-  .west-grid { grid-template-areas: "map" "side" "nets"; row-gap: 24px; }
-  .west-networks { margin-top: 0; }
+  .ca-grid { grid-template-areas: "map" "side" "nets"; row-gap: 24px; }
+  .ca-networks { margin-top: 0; }
 }
 .region .chart.compact { height: 180px; }
 .region .daily-block { margin-top: 24px; }

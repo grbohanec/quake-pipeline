@@ -104,7 +104,7 @@ def build(
     summary_file: str = SUMMARY_FILE,
 ) -> dict:
     """Build data/clean/<source>/ from data/raw/<source>/. The defaults build the main USGS layer;
-    the West Coast intensity layer (transform.clean_intensity) reuses the same steps."""
+    the California intensity layer (transform.clean_intensity) reuses the same steps."""
     raw_glob = (data_dir / "raw" / source / "*" / "*.parquet").as_posix()
     out_dir = data_dir / "clean" / source
     tmp_dir = data_dir / "clean" / f"_{source}_building"
