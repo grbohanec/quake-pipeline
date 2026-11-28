@@ -24,7 +24,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from quake_pipeline.regions import WEST_COAST_BBOX
+from quake_pipeline.regions import CALIFORNIA_BBOX, CALIFORNIA_OUTLINE, inside_sql
 
 log = logging.getLogger(__name__)
 
@@ -39,9 +39,9 @@ FELT_SHOWN = 10
 # JMA shindo levels, weakest to strongest. 5 and 6 were single levels until 1996, so they sit
 # between their lower and upper halves.
 SHINDO_ORDER = ["1", "2", "3", "4", "5-", "5", "5+", "6-", "6", "6+", "7"]
-WEST_COAST_SHOWN = 10
+CALIFORNIA_SHOWN = 10
 BASELINE_DAYS = 360  # "typical" activity: the 30-day average over the year before the map window
-# USGS doesn't run one West Coast network: its catalog merges events from regional networks,
+# USGS doesn't run one California network: its catalog merges events from regional networks,
 # and each event keeps the code of the network that located it.
 NETWORKS = {
     "ci": "Southern California Seismic Network",
@@ -142,7 +142,7 @@ def build_tables(data_dir: Path, now: datetime) -> dict[str, dict]:
     tables["strongest_this_year"] = {"columns": cols, "rows": rows, "year": year_start.year}
 
     tables |= _japan_tables(con, data_dir, now)
-    tables |= _west_coast_tables(con, data_dir, now)
+    tables |= _california_tables(con, data_dir, now)
 
     # Pipeline health, from the quality check history (one Parquet file per run).
     dq_files = list((data_dir / "dq" / "results").glob("dq_*.parquet"))
@@ -307,11 +307,15 @@ def _japan_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: datetime)
     return tables
 
 
-def _west_coast_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: datetime) -> dict[str, dict]:
-    """The West Coast section, from USGS: recent quakes, how busy that is, which network saw them,
+def _california_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: datetime) -> dict[str, dict]:
+    """The California section, from USGS: recent quakes, how busy that is, which network saw them,
     and (once the intensity source exists) how strongly they were felt, on the MMI scale."""
-    (lat0, lat1), (lon0, lon1) = WEST_COAST_BBOX["lat"], WEST_COAST_BBOX["lon"]
-    in_box = f"latitude BETWEEN {lat0} AND {lat1} AND longitude BETWEEN {lon0} AND {lon1}"
+    (lat0, lat1), (lon0, lon1) = CALIFORNIA_BBOX["lat"], CALIFORNIA_BBOX["lon"]
+    # The box is a cheap first filter; the outline then drops Nevada, Oregon and Mexico.
+    in_ca = (
+        f"latitude BETWEEN {lat0} AND {lat1} AND longitude BETWEEN {lon0} AND {lon1} "
+        f"AND {inside_sql(CALIFORNIA_OUTLINE)}"
+    )
     window_start = now - timedelta(days=MAP_DAYS)
     since = _ts(window_start)
     quake_cols = (
@@ -320,24 +324,24 @@ def _west_coast_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: date
     )
     tables: dict[str, dict] = {}
 
-    # Map: every quake in the box in the last 30 days (the archive is M2.0+, so all of them).
+    # Map: every quake in California in the last 30 days (the archive is M2.0+, so all of them).
     # Tiles compare that count with a typical 30 days, so a swarm or aftershock sequence stands out.
     total, baseline = con.execute(f"""
         SELECT count(*) FILTER (WHERE event_time >= {since}),
                count(*) FILTER (WHERE event_time < {since}) * {MAP_DAYS} / {BASELINE_DAYS}
-        FROM q WHERE event_time >= {_ts(window_start - timedelta(days=BASELINE_DAYS))} AND {in_box}
+        FROM q WHERE event_time >= {_ts(window_start - timedelta(days=BASELINE_DAYS))} AND {in_ca}
     """).fetchone()
     cols, rows = _rows(
         con,
         f"SELECT {quake_cols}, lower(network) AS network FROM q "
-        f"WHERE event_time >= {since} AND {in_box} ORDER BY event_time",
+        f"WHERE event_time >= {since} AND {in_ca} ORDER BY event_time",
     )
-    tables["west_coast_quakes"] = {
+    tables["california_quakes"] = {
         "columns": cols,
         "rows": rows,
         "total": total,
         "typical_30d": round(baseline),
-        "bbox": WEST_COAST_BBOX,
+        "bbox": CALIFORNIA_BBOX,
     }
 
     # Shaking intensity (MMI, I-XII), the US counterpart of shindo. ShakeMap's value comes from
@@ -359,7 +363,10 @@ def _west_coast_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: date
             "CREATE VIEW wi AS SELECT NULL::VARCHAR AS event_id, NULL::DOUBLE AS intensity, "
             "NULL::VARCHAR AS intensity_source, NULL::INTEGER AS felt, NULL::VARCHAR AS alert WHERE false"
         )
-    in_box_q = f"q.latitude BETWEEN {lat0} AND {lat1} AND q.longitude BETWEEN {lon0} AND {lon1}"
+    in_ca_q = (
+        f"q.latitude BETWEEN {lat0} AND {lat1} AND q.longitude BETWEEN {lon0} AND {lon1} "
+        f"AND {inside_sql(CALIFORNIA_OUTLINE, 'q.latitude', 'q.longitude')}"
+    )
     cols, rows = _rows(
         con,
         f"""
@@ -367,11 +374,11 @@ def _west_coast_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: date
                round(q.depth_km, 1) AS depth, q.mag, q.place, q.event_id AS id,
                round(wi.intensity, 1) AS intensity, wi.intensity_source, wi.felt, wi.alert
         FROM q LEFT JOIN wi ON wi.event_id = q.event_id
-        WHERE q.event_time >= {since} AND {in_box_q}
-        ORDER BY q.mag DESC, q.event_time DESC LIMIT {WEST_COAST_SHOWN}
+        WHERE q.event_time >= {since} AND {in_ca_q}
+        ORDER BY q.mag DESC, q.event_time DESC LIMIT {CALIFORNIA_SHOWN}
     """,
     )
-    tables["west_coast_strongest"] = {
+    tables["california_strongest"] = {
         "columns": cols,
         "rows": rows,
         "days": MAP_DAYS,
@@ -391,11 +398,11 @@ def _west_coast_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: date
             SELECT epoch_ms(event_time) AS time, round(latitude, 3) AS lat, round(longitude, 3) AS lon,
                    round(depth_km, 1) AS depth, mag, place, event_id AS id,
                    round(intensity, 1) AS intensity, intensity_source, felt
-            FROM wi WHERE coalesce(felt, 0) > 0 OR mmi IS NOT NULL
-            ORDER BY event_time DESC LIMIT {WEST_COAST_SHOWN}
+            FROM wi WHERE (coalesce(felt, 0) > 0 OR mmi IS NOT NULL) AND {in_ca}
+            ORDER BY event_time DESC LIMIT {CALIFORNIA_SHOWN}
         """,
         )
-    tables["west_coast_felt"] = {"columns": cols, "rows": rows, "has_intensity": has_intensity}
+    tables["california_felt"] = {"columns": cols, "rows": rows, "has_intensity": has_intensity}
 
     # Quakes per day over 90 complete UTC days, zeros included, as for the world chart.
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -406,13 +413,13 @@ def _west_coast_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: date
             SELECT CAST(d AS DATE) AS day
             FROM range({_ts(today - timedelta(days=DAILY_DAYS))}, {_ts(today)}, INTERVAL 1 DAY) AS t(d)
         ),
-        wc AS (SELECT event_id, event_time FROM q WHERE {in_box})
+        wc AS (SELECT event_id, event_time FROM q WHERE {in_ca})
         SELECT strftime(days.day, '%Y-%m-%d') AS day, count(wc.event_id) AS quakes
         FROM days LEFT JOIN wc ON CAST(wc.event_time AS DATE) = days.day
         GROUP BY days.day ORDER BY days.day
     """,
     )
-    tables["west_coast_daily"] = {"columns": cols, "rows": rows}
+    tables["california_daily"] = {"columns": cols, "rows": rows}
 
     # Which regional network located each quake in the last 30 days.
     names = ", ".join(f"('{code}', '{name}')" for code, name in NETWORKS.items())
@@ -423,11 +430,11 @@ def _west_coast_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: date
                coalesce(n.name, upper(coalesce(q.network, 'unknown'))) AS name,
                count(*) AS quakes, round(max(q.mag), 1) AS max_mag
         FROM q LEFT JOIN (VALUES {names}) AS n(code, name) ON n.code = lower(q.network)
-        WHERE q.event_time >= {since} AND {in_box}
+        WHERE q.event_time >= {since} AND {in_ca}
         GROUP BY 1, 2 ORDER BY quakes DESC, network
     """,
     )
-    tables["west_coast_networks"] = {"columns": cols, "rows": rows, "days": MAP_DAYS}
+    tables["california_networks"] = {"columns": cols, "rows": rows, "days": MAP_DAYS}
     return tables
 
 

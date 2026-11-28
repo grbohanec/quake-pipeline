@@ -105,12 +105,17 @@ def test_japan_box(tables):
     assert "japan" in ids and "chile" not in ids
 
 
-def test_west_coast_tables(tmp_path):
+def test_california_tables(tmp_path):
     ca = {"lat": "35.8", "lon": "-117.6"}  # Ridgecrest
     rows = [
         quake("la", NOW - timedelta(days=2), mag="4.1", net="ci", place="10 km N of Ridgecrest, CA", **ca),
         quake("ferndale", NOW - timedelta(days=5), mag="5.2", lat="40.4", lon="-125.0", net="nc"),
-        quake("seattle", NOW - timedelta(days=8), mag="2.4", lat="47.6", lon="-122.3", net="uw"),
+        quake("sf", NOW - timedelta(days=8), mag="2.4", lat="37.8", lon="-122.3", net="nc"),
+        quake(
+            "reno", NOW - timedelta(days=4), mag="3.1", lat="39.5", lon="-119.8", net="nn"
+        ),  # in the box, Nevada
+        quake("portland", NOW - timedelta(days=4), mag="3.1", lat="45.5", lon="-122.7", net="uw"),  # Oregon
+        quake("mexicali", NOW - timedelta(days=4), mag="3.1", lat="32.6", lon="-115.4", net="ci"),  # Mexico
         quake("tiny", NOW - timedelta(days=1), mag="2.0", net="ci", **ca),
         quake("other", NOW - timedelta(days=3), mag="3.0", net="xx", **ca),  # a network with no name yet
         quake("old", NOW - timedelta(days=100), mag="6.0", net="ci", **ca),  # baseline year, not the map
@@ -120,22 +125,26 @@ def test_west_coast_tables(tmp_path):
     build_clean(tmp_path, rows)
     t = gold.build_tables(tmp_path, NOW)
 
-    wc = t["west_coast_quakes"]
-    assert {q["id"] for q in objects(wc)} == {"la", "ferndale", "seattle", "tiny", "other"}
+    wc = t["california_quakes"]
+    assert {q["id"] for q in objects(wc)} == {"la", "ferndale", "sf", "tiny", "other"}
     assert wc["total"] == 5
     assert wc["typical_30d"] == 0  # one quake in the previous 360 days rounds to 0 per 30 days
-    assert objects(wc)[0]["network"] == "uw"  # oldest first (seattle), network codes lower-case
+    assert (
+        objects(wc)[0]["id"] == "sf" and objects(wc)[0]["network"] == "nc"
+    )  # oldest first, codes lower-case
 
-    assert [q["id"] for q in objects(t["west_coast_strongest"])][:2] == ["ferndale", "la"]
+    assert [q["id"] for q in objects(t["california_strongest"])][:2] == ["ferndale", "la"]
 
-    daily = t["west_coast_daily"]["rows"]
+    daily = t["california_daily"]["rows"]
     assert len(daily) == gold.DAILY_DAYS and sum(n for _, n in daily) == 5
 
-    nets = {r["network"]: r for r in objects(t["west_coast_networks"])}
-    assert nets["ci"]["quakes"] == 2 and nets["ci"]["name"].startswith("Southern California")
+    nets = {r["network"]: r for r in objects(t["california_networks"])}
+    assert (
+        nets["ci"]["quakes"] == 2
+    )  # Mexicali (ci, but in Mexico) left out and nets["ci"]["name"].startswith("Southern California")
     assert nets["ci"]["max_mag"] == 4.1
     assert nets["xx"]["name"] == "XX"  # unknown codes are kept, shown as-is
-    assert "uu" not in nets and "us" not in nets
+    assert not {"uu", "us", "nn", "uw"} & set(nets)
 
 
 def build_intensity(data_dir: Path, rows) -> None:
@@ -149,7 +158,7 @@ def build_intensity(data_dir: Path, rows) -> None:
     clean_intensity.build(data_dir)
 
 
-def test_west_coast_intensity(tmp_path):
+def test_california_intensity(tmp_path):
     ca = {"lat": "35.8", "lon": "-117.6"}
     build_clean(
         tmp_path,
@@ -180,30 +189,30 @@ def test_west_coast_intensity(tmp_path):
     )
     t = gold.build_tables(tmp_path, NOW)
 
-    strong = {q["id"]: q for q in objects(t["west_coast_strongest"])}
-    assert t["west_coast_strongest"]["has_intensity"] is True
+    strong = {q["id"]: q for q in objects(t["california_strongest"])}
+    assert t["california_strongest"]["has_intensity"] is True
     assert (strong["big"]["intensity"], strong["big"]["intensity_source"]) == (6.4, "shakemap")
     assert (strong["mid"]["intensity"], strong["mid"]["intensity_source"]) == (3.1, "dyfi")  # DYFI stands in
     assert strong["small"]["intensity"] is None
 
-    felt = objects(t["west_coast_felt"])
+    felt = objects(t["california_felt"])
     assert [q["id"] for q in felt] == ["mid", "big"]  # newest first; unfelt quakes left out
     assert felt[1]["felt"] == 2100
 
 
-def test_west_coast_without_intensity_layer(tables):
+def test_california_without_intensity_layer(tables):
     t, _ = tables
-    assert t["west_coast_strongest"]["has_intensity"] is False
-    assert "intensity" in t["west_coast_strongest"]["columns"]
-    assert t["west_coast_felt"]["rows"] == []
+    assert t["california_strongest"]["has_intensity"] is False
+    assert "intensity" in t["california_strongest"]["columns"]
+    assert t["california_felt"]["rows"] == []
 
 
-def test_west_coast_baseline_is_30_day_average_of_prior_year(tmp_path):
+def test_california_baseline_is_30_day_average_of_prior_year(tmp_path):
     start = NOW - timedelta(days=gold.MAP_DAYS)
     # 24 quakes spread over the previous 360 days -> 2 per 30 days.
     rows = [quake(f"b{i}", start - timedelta(days=15 * i + 1), lat="34.0", lon="-118.2") for i in range(24)]
     build_clean(tmp_path, rows)
-    assert gold.build_tables(tmp_path, NOW)["west_coast_quakes"]["typical_30d"] == 2
+    assert gold.build_tables(tmp_path, NOW)["california_quakes"]["typical_30d"] == 2
 
 
 def test_times_are_epoch_ms(tables):

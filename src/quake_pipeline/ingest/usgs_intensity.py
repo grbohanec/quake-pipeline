@@ -1,4 +1,4 @@
-"""Pull shaking intensity for West Coast earthquakes from the USGS API into the raw layer.
+"""Pull shaking intensity for California earthquakes from the USGS API into the raw layer.
 
 The main USGS ingest reads the CSV format, which has no intensity columns. The
 GeoJSON format of the same API adds them, along with a few other per-event fields:
@@ -28,7 +28,7 @@ import pandas as pd
 import requests
 
 from quake_pipeline.ingest.usgs import BASE_URL, MAX_EVENTS_PER_QUERY, _iso, _parse_dt, make_session
-from quake_pipeline.regions import WEST_COAST_BBOX
+from quake_pipeline.regions import CALIFORNIA_BBOX
 
 log = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ def features_to_frame(geojson: dict) -> pd.DataFrame:
 
 
 def fetch(start: datetime, end: datetime, session: requests.Session, timeout: int = 120) -> pd.DataFrame:
-    (lat0, lat1), (lon0, lon1) = WEST_COAST_BBOX["lat"], WEST_COAST_BBOX["lon"]
+    (lat0, lat1), (lon0, lon1) = CALIFORNIA_BBOX["lat"], CALIFORNIA_BBOX["lon"]
     params = {
         "format": "geojson",
         "starttime": _iso(start),
@@ -99,7 +99,7 @@ def fetch(start: datetime, end: datetime, session: requests.Session, timeout: in
     resp = session.get(f"{BASE_URL}/query", params=params, timeout=timeout)
     resp.raise_for_status()
     df = features_to_frame(resp.json())
-    if len(df) >= MAX_EVENTS_PER_QUERY:  # a year of M2.5+ on the West Coast is a few thousand
+    if len(df) >= MAX_EVENTS_PER_QUERY:  # a year of M2.5+ in the California box is a few thousand
         raise RuntimeError(f"{_iso(start)}..{_iso(end)} hit the {MAX_EVENTS_PER_QUERY:,}-event limit")
     return df
 
@@ -135,7 +135,7 @@ def run(start: datetime, end: datetime, data_dir: Path, session: requests.Sessio
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(description="Ingest USGS shaking intensity (MMI, DYFI) for the West Coast.")
+    p = argparse.ArgumentParser(description="Ingest USGS shaking intensity (MMI, DYFI) for the California.")
     p.add_argument("--days", type=int, default=DEFAULT_DAYS, help="pull the last N days (default 45)")
     p.add_argument("--since", default=None, help="backfill from this date (UTC) instead of --days")
     p.add_argument("--data-dir", type=Path, default=Path("data"))

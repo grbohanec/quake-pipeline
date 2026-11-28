@@ -1,4 +1,4 @@
-"""Tests for the West Coast intensity ingest, the clean step and its quality checks (no network)."""
+"""Tests for the California intensity ingest, the clean step and its quality checks (no network)."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -76,13 +76,13 @@ def test_features_to_frame_keeps_text_and_converts_times():
     assert row["mmi"] == "" and row["felt"] == "0" and row["alert"] == ""  # missing -> empty text
 
 
-def test_fetch_asks_for_the_west_coast_box():
+def test_fetch_asks_for_the_california_box():
     s = FakeSession([])
     ui.fetch(NOW - timedelta(days=1), NOW, s)
     p = s.calls[0]
     assert p["format"] == "geojson" and p["minmagnitude"] == ui.MIN_MAG
-    assert (p["minlatitude"], p["maxlatitude"]) == ui.WEST_COAST_BBOX["lat"]
-    assert (p["minlongitude"], p["maxlongitude"]) == ui.WEST_COAST_BBOX["lon"]
+    assert (p["minlatitude"], p["maxlatitude"]) == ui.CALIFORNIA_BBOX["lat"]
+    assert (p["minlongitude"], p["maxlongitude"]) == ui.CALIFORNIA_BBOX["lon"]
 
 
 def test_backfill_is_split_by_year():
@@ -131,7 +131,7 @@ def test_quality_checks_pass_on_a_good_build(tmp_path):
         ({"mmi": 14.0}, "ShakeMap MMI is on the I-XII scale"),
         ({"felt": -3}, "felt reports not negative"),
         ({"alert": "purple"}, "PAGER alert is a known level"),
-        ({"lat": 20.0}, "inside the West Coast box"),
+        ({"lat": 20.0}, "inside the California bounding box"),
     ],
 )
 def test_quality_checks_catch_bad_values(tmp_path, bad, check):

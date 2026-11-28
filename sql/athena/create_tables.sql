@@ -152,7 +152,7 @@ CREATE EXTERNAL TABLE IF NOT EXISTS quakes.jma_usgs_matches (
 STORED AS PARQUET
 LOCATION 's3://gabe-quake-pipeline/data/clean/jma_usgs_matches/';
 
--- US West Coast earthquakes (M2.5+) with shaking intensity, from the USGS GeoJSON feed.
+-- California earthquakes (M2.5+) with shaking intensity, from the USGS GeoJSON feed.
 -- mmi: ShakeMap's maximum Modified Mercalli Intensity (I-XII, from instruments), the US
 -- counterpart of JMA's shindo. cdi: the same scale from "Did You Feel It?" public reports.
 CREATE EXTERNAL TABLE IF NOT EXISTS quakes.usgs_intensity (

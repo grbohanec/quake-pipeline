@@ -1,7 +1,7 @@
 # Daily refresh: pull new/revised earthquakes from USGS, rebuild the cleaned
 # layer, check its quality, and publish it to S3 only if the checks pass
 # (write -> audit -> publish). JMA (Japan) goes through the same steps
-# separately, and so does West Coast shaking intensity (MMI) from the USGS GeoJSON
+# separately, and so does California shaking intensity (MMI) from the USGS GeoJSON
 # feed, so a problem with one source never blocks another. Then build the gold
 # tables and redeploy the dashboard on GitHub Pages.
 #
@@ -149,10 +149,10 @@ jobs:
             aws s3 sync "$S3_DATA/clean/$t" "data/clean/$t" --only-show-errors
           done
 
-      # --- West Coast intensity (MMI from ShakeMap, "Did You Feel It?" reports): same
+      # --- California intensity (MMI from ShakeMap, "Did You Feel It?" reports): same
       # write -> audit -> publish, isolated like JMA. Re-pulls the last 45 days each run,
       # since ShakeMap and DYFI keep being revised after a quake.
-      - name: Ingest West Coast intensity
+      - name: Ingest California intensity
         id: mmi_ingest
         continue-on-error: true
         run: quake-ingest-usgs-intensity --days 45
@@ -234,7 +234,7 @@ jobs:
           echo "JMA ingest: $INGEST, clean: $CLEAN, checks: $CHECKS"
           exit 1
 
-      - name: Fail the run if West Coast intensity had a problem
+      - name: Fail the run if California intensity had a problem
         if: steps.mmi_ingest.outcome == 'failure' || steps.mmi_clean.outcome == 'failure' || steps.mmi_dq.outcome == 'failure'
         env:
           INGEST: ${{ steps.mmi_ingest.outcome }}
@@ -268,9 +268,9 @@ jobs:
           elif [ "$JMA_INGEST_OUTCOME" = "failure" ] || [ "$JMA_CLEAN_OUTCOME" = "failure" ]; then
             reason="the JMA steps errored (USGS and the dashboard still updated)"
           elif [ "$MMI_DQ_OUTCOME" = "failure" ]; then
-            reason="West Coast intensity checks failed, intensity layer NOT published (USGS and the dashboard still updated)"
+            reason="California intensity checks failed, intensity layer NOT published (USGS and the dashboard still updated)"
           elif [ "$MMI_INGEST_OUTCOME" = "failure" ] || [ "$MMI_CLEAN_OUTCOME" = "failure" ]; then
-            reason="the West Coast intensity steps errored (USGS and the dashboard still updated)"
+            reason="the California intensity steps errored (USGS and the dashboard still updated)"
           else
             reason="the pipeline errored before publishing"
           fi

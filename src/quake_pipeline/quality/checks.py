@@ -44,7 +44,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from quake_pipeline.regions import WEST_COAST_BBOX
+from quake_pipeline.regions import CALIFORNIA_BBOX
 from quake_pipeline.transform import clean_intensity, clean_jma, match
 from quake_pipeline.transform.clean import COLUMNS, SUMMARY_FILE
 
@@ -130,7 +130,7 @@ JMA = Dataset(
     ),
 )
 
-(_wlat0, _wlat1), (_wlon0, _wlon1) = WEST_COAST_BBOX["lat"], WEST_COAST_BBOX["lon"]
+(_wlat0, _wlat1), (_wlon0, _wlon1) = CALIFORNIA_BBOX["lat"], CALIFORNIA_BBOX["lon"]
 INTENSITY = Dataset(
     name="intensity",
     clean_dir="usgs_intensity",
@@ -139,7 +139,7 @@ INTENSITY = Dataset(
     required=["event_id", "event_time", "latitude", "longitude", "mag"],
     row_checks=[
         (
-            "inside the West Coast box",
+            "inside the California bounding box",
             ERROR,
             f"latitude NOT BETWEEN {_wlat0} AND {_wlat1} OR longitude NOT BETWEEN {_wlon0} AND {_wlon1}",
             "0 rows",
@@ -158,7 +158,7 @@ INTENSITY = Dataset(
     ],
     summary_file=clean_intensity.SUMMARY_FILE,
     baseline_file="quality_intensity.json",
-    # M2.5+ quakes happen on the West Coast most days; four days with none means a stalled pull.
+    # M2.5+ quakes happen in California most days; four days with none means a stalled pull.
     thresholds=Thresholds(freshness_hours=96),
 )
 
