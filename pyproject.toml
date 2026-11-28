@@ -19,8 +19,10 @@ dev = ["pytest>=8", "ruff>=0.6"]
 [project.scripts]
 quake-ingest-usgs = "quake_pipeline.ingest.usgs:main"
 quake-ingest-jma = "quake_pipeline.ingest.jma:main"
+quake-ingest-usgs-intensity = "quake_pipeline.ingest.usgs_intensity:main"
 quake-clean = "quake_pipeline.transform.clean:main"
 quake-clean-jma = "quake_pipeline.transform.clean_jma:main"
+quake-clean-intensity = "quake_pipeline.transform.clean_intensity:main"
 quake-match = "quake_pipeline.transform.match:main"
 quake-dq = "quake_pipeline.quality.checks:cli"
 quake-gold = "quake_pipeline.gold.build:main"

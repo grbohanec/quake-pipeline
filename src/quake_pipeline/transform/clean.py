@@ -80,12 +80,12 @@ def _write_json(path: Path, obj: dict) -> None:
     tmp.replace(path)
 
 
-def _typed_select(raw_glob: str) -> str:
+def _typed_select(raw_glob: str, columns: dict = COLUMNS) -> str:
     casts = ",\n        ".join(
         f"TRY_CAST(NULLIF(TRIM(\"{raw}\"), '') AS {sql_type}) AS {clean}"
         if sql_type != "VARCHAR"
         else f"NULLIF(TRIM(\"{raw}\"), '') AS {clean}"
-        for raw, (clean, sql_type) in COLUMNS.items()
+        for raw, (clean, sql_type) in columns.items()
     )
     return f"""
     SELECT
@@ -96,17 +96,25 @@ def _typed_select(raw_glob: str) -> str:
     """
 
 
-def build(data_dir: Path) -> dict:
-    raw_glob = (data_dir / "raw" / "usgs" / "*" / "*.parquet").as_posix()
-    out_dir = data_dir / "clean" / "usgs"
-    tmp_dir = data_dir / "clean" / "_usgs_building"
-    if not any((data_dir / "raw" / "usgs").glob("*/*.parquet")):
-        raise SystemExit(f"No raw files found under {data_dir / 'raw' / 'usgs'} -- run the ingest first")
+def build(
+    data_dir: Path,
+    source: str = "usgs",
+    columns: dict = COLUMNS,
+    checks: list = CHECKS,
+    summary_file: str = SUMMARY_FILE,
+) -> dict:
+    """Build data/clean/<source>/ from data/raw/<source>/. The defaults build the main USGS layer;
+    the West Coast intensity layer (transform.clean_intensity) reuses the same steps."""
+    raw_glob = (data_dir / "raw" / source / "*" / "*.parquet").as_posix()
+    out_dir = data_dir / "clean" / source
+    tmp_dir = data_dir / "clean" / f"_{source}_building"
+    if not any((data_dir / "raw" / source).glob("*/*.parquet")):
+        raise SystemExit(f"No raw files found under {data_dir / 'raw' / source} -- run the ingest first")
 
     con = duckdb.connect()
     con.execute("SET TimeZone = 'UTC'")
     con.execute("SET enable_progress_bar = false")  # keep CI logs readable
-    con.execute(f"CREATE TEMP VIEW typed AS {_typed_select(raw_glob)}")
+    con.execute(f"CREATE TEMP VIEW typed AS {_typed_select(raw_glob, columns)}")
 
     raw_rows = con.execute("SELECT count(*) FROM typed").fetchone()[0]
 
@@ -123,7 +131,7 @@ def build(data_dir: Path) -> dict:
     unique_rows = con.execute("SELECT count(*) FROM latest").fetchone()[0]
 
     dropped = {}
-    for reason, bad in CHECKS:
+    for reason, bad in checks:
         n = con.execute(f"SELECT count(*) FROM latest WHERE {bad}").fetchone()[0]
         if n:
             dropped[reason] = n
@@ -155,7 +163,7 @@ def build(data_dir: Path) -> dict:
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     # Saved next to the ingest state so the quality checks can audit this build.
-    _write_json(data_dir / "state" / SUMMARY_FILE, summary)
+    _write_json(data_dir / "state" / summary_file, summary)
     log.info("Raw rows:            %d", raw_rows)
     log.info("Duplicates removed:  %d", summary["duplicates_removed"])
     for reason, n in dropped.items():

@@ -1,8 +1,9 @@
 # Daily refresh: pull new/revised earthquakes from USGS, rebuild the cleaned
 # layer, check its quality, and publish it to S3 only if the checks pass
 # (write -> audit -> publish). JMA (Japan) goes through the same steps
-# separately, so a problem with one source never blocks the other. Then build
-# the gold tables and redeploy the dashboard on GitHub Pages.
+# separately, and so does West Coast shaking intensity (MMI) from the USGS GeoJSON
+# feed, so a problem with one source never blocks another. Then build the gold
+# tables and redeploy the dashboard on GitHub Pages.
 #
 # JMA steps are skipped until its one-time backfill has run (jma-backfill.yml).
 #
@@ -148,6 +149,40 @@ jobs:
             aws s3 sync "$S3_DATA/clean/$t" "data/clean/$t" --only-show-errors
           done
 
+      # --- West Coast intensity (MMI from ShakeMap, "Did You Feel It?" reports): same
+      # write -> audit -> publish, isolated like JMA. Re-pulls the last 45 days each run,
+      # since ShakeMap and DYFI keep being revised after a quake.
+      - name: Ingest West Coast intensity
+        id: mmi_ingest
+        continue-on-error: true
+        run: quake-ingest-usgs-intensity --days 45
+
+      - name: Upload intensity raw data to S3
+        if: steps.mmi_ingest.outcome == 'success'
+        run: aws s3 sync data/raw/usgs_intensity "$S3_DATA/raw/usgs_intensity" --only-show-errors
+
+      - name: Rebuild intensity clean layer (write)
+        id: mmi_clean
+        if: steps.mmi_ingest.outcome == 'success'
+        continue-on-error: true
+        run: quake-clean-intensity
+
+      - name: Intensity data quality checks (audit)
+        id: mmi_dq
+        if: steps.mmi_clean.outcome == 'success'
+        continue-on-error: true
+        run: quake-dq --dataset intensity
+
+      - name: Publish intensity clean layer to S3 (publish)
+        if: steps.mmi_dq.outcome == 'success'
+        run: aws s3 sync data/clean/usgs_intensity "$S3_DATA/clean/usgs_intensity" --delete --only-show-errors
+
+      - name: Restore last good intensity build
+        if: steps.mmi_ingest.outcome == 'failure' || steps.mmi_clean.outcome == 'failure' || steps.mmi_dq.outcome == 'failure'
+        run: |
+          rm -rf data/clean/usgs_intensity
+          aws s3 sync "$S3_DATA/clean/usgs_intensity" data/clean/usgs_intensity --only-show-errors
+
       - name: Build gold layer and dashboard
         # Small summary tables from the published clean layer: Parquet for Athena,
         # JSON for the static dashboard page.
@@ -199,6 +234,16 @@ jobs:
           echo "JMA ingest: $INGEST, clean: $CLEAN, checks: $CHECKS"
           exit 1
 
+      - name: Fail the run if West Coast intensity had a problem
+        if: steps.mmi_ingest.outcome == 'failure' || steps.mmi_clean.outcome == 'failure' || steps.mmi_dq.outcome == 'failure'
+        env:
+          INGEST: ${{ steps.mmi_ingest.outcome }}
+          CLEAN: ${{ steps.mmi_clean.outcome }}
+          CHECKS: ${{ steps.mmi_dq.outcome }}
+        run: |
+          echo "Intensity ingest: $INGEST, clean: $CLEAN, checks: $CHECKS"
+          exit 1
+
       - name: Alert on failure
         # GitHub already emails the workflow owner when a scheduled run fails.
         # Set secret ALERT_WEBHOOK_URL (a Slack or Discord incoming webhook) to
@@ -211,6 +256,9 @@ jobs:
           JMA_DQ_OUTCOME: ${{ steps.jma_dq.outcome }}
           JMA_INGEST_OUTCOME: ${{ steps.jma_ingest.outcome }}
           JMA_CLEAN_OUTCOME: ${{ steps.jma_clean.outcome }}
+          MMI_DQ_OUTCOME: ${{ steps.mmi_dq.outcome }}
+          MMI_INGEST_OUTCOME: ${{ steps.mmi_ingest.outcome }}
+          MMI_CLEAN_OUTCOME: ${{ steps.mmi_clean.outcome }}
         run: |
           if [ -z "$WEBHOOK" ]; then echo "No ALERT_WEBHOOK_URL set; relying on GitHub's failure email."; exit 0; fi
           if [ "$DQ_OUTCOME" = "failure" ]; then
@@ -219,6 +267,10 @@ jobs:
             reason="JMA data quality checks failed, JMA layer NOT published (USGS and the dashboard still updated)"
           elif [ "$JMA_INGEST_OUTCOME" = "failure" ] || [ "$JMA_CLEAN_OUTCOME" = "failure" ]; then
             reason="the JMA steps errored (USGS and the dashboard still updated)"
+          elif [ "$MMI_DQ_OUTCOME" = "failure" ]; then
+            reason="West Coast intensity checks failed, intensity layer NOT published (USGS and the dashboard still updated)"
+          elif [ "$MMI_INGEST_OUTCOME" = "failure" ] || [ "$MMI_CLEAN_OUTCOME" = "failure" ]; then
+            reason="the West Coast intensity steps errored (USGS and the dashboard still updated)"
           else
             reason="the pipeline errored before publishing"
           fi
