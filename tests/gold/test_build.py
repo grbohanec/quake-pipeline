@@ -11,7 +11,7 @@ from jma_samples import catalog_line, daily_line, feed_entry, write_catalog_zip,
 
 from quake_pipeline.gold import build as gold
 from quake_pipeline.quality import checks
-from quake_pipeline.transform import clean, clean_jma, match
+from quake_pipeline.transform import clean, clean_intensity, clean_jma, match
 
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
 
@@ -136,6 +136,66 @@ def test_west_coast_tables(tmp_path):
     assert nets["ci"]["max_mag"] == 4.1
     assert nets["xx"]["name"] == "XX"  # unknown codes are kept, shown as-is
     assert "uu" not in nets and "us" not in nets
+
+
+def build_intensity(data_dir: Path, rows) -> None:
+    """Raw intensity rows (raw column -> text), through the real clean step."""
+    d = data_dir / "raw" / "usgs_intensity" / "run_id=x"
+    d.mkdir(parents=True, exist_ok=True)
+    full = [{c: "" for c in clean_intensity.COLUMNS} | r for r in rows]
+    pd.DataFrame(full, dtype=str).assign(_source="usgs_intensity", _ingested_at="x").to_parquet(
+        d / "p.parquet", index=False
+    )
+    clean_intensity.build(data_dir)
+
+
+def test_west_coast_intensity(tmp_path):
+    ca = {"lat": "35.8", "lon": "-117.6"}
+    build_clean(
+        tmp_path,
+        [
+            quake("big", NOW - timedelta(days=4), mag="5.0", **ca),
+            quake("mid", NOW - timedelta(days=2), mag="3.6", **ca),
+            quake("small", NOW - timedelta(days=1), mag="2.6", **ca),
+        ],
+    )
+    base = {"latitude": "35.8", "longitude": "-117.6", "depth": "8"}
+    build_intensity(
+        tmp_path,
+        [
+            base
+            | {
+                "id": "big",
+                "time": iso(NOW - timedelta(days=4)),
+                "mag": "5.0",
+                "mmi": "6.4",
+                "cdi": "5.9",
+                "felt": "2100",
+                "alert": "green",
+            },
+            base
+            | {"id": "mid", "time": iso(NOW - timedelta(days=2)), "mag": "3.6", "cdi": "3.1", "felt": "40"},
+            base | {"id": "small", "time": iso(NOW - timedelta(days=1)), "mag": "2.6"},  # nobody reported it
+        ],
+    )
+    t = gold.build_tables(tmp_path, NOW)
+
+    strong = {q["id"]: q for q in objects(t["west_coast_strongest"])}
+    assert t["west_coast_strongest"]["has_intensity"] is True
+    assert (strong["big"]["intensity"], strong["big"]["intensity_source"]) == (6.4, "shakemap")
+    assert (strong["mid"]["intensity"], strong["mid"]["intensity_source"]) == (3.1, "dyfi")  # DYFI stands in
+    assert strong["small"]["intensity"] is None
+
+    felt = objects(t["west_coast_felt"])
+    assert [q["id"] for q in felt] == ["mid", "big"]  # newest first; unfelt quakes left out
+    assert felt[1]["felt"] == 2100
+
+
+def test_west_coast_without_intensity_layer(tables):
+    t, _ = tables
+    assert t["west_coast_strongest"]["has_intensity"] is False
+    assert "intensity" in t["west_coast_strongest"]["columns"]
+    assert t["west_coast_felt"]["rows"] == []
 
 
 def test_west_coast_baseline_is_30_day_average_of_prior_year(tmp_path):

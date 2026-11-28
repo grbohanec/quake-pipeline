@@ -28,6 +28,14 @@ WHERE year >= year(current_date) - 1
 GROUP BY network
 ORDER BY quakes DESC;
 
+-- US West Coast: most strongly felt quakes recently, on the Modified Mercalli scale (I-XII).
+SELECT event_time, mag, place, mmi, cdi, felt, alert
+FROM quakes.usgs_intensity
+WHERE year >= year(current_date) - 1
+  AND coalesce(mmi, cdi) IS NOT NULL
+ORDER BY coalesce(mmi, cdi) DESC, mag DESC
+LIMIT 20;
+
 -- Most recent events (checks the daily refresh is working)
 SELECT event_time, mag, place, updated_at
 FROM quakes.usgs_events

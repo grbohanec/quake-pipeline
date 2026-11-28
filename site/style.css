@@ -195,6 +195,15 @@ details.table-view .table-scroll { max-height: 240px; overflow-y: auto; margin-t
 .mini-stats .note { color: var(--text-muted); font-size: 12px; }
 .region h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
 .region h3.spaced { margin-top: 20px; }
+/* West Coast: the network table sits under the map on wide screens, after the side tables on narrow ones. */
+.west-grid { grid-template-areas: "map side" "nets side"; grid-template-rows: auto 1fr; row-gap: 0; }
+.west-map-col { grid-area: map; }
+.west-side { grid-area: side; }
+.west-networks { grid-area: nets; margin-top: 24px; }
+@media (max-width: 960px) {
+  .west-grid { grid-template-areas: "map" "side" "nets"; row-gap: 24px; }
+  .west-networks { margin-top: 0; }
+}
 .region .chart.compact { height: 180px; }
 .region .daily-block { margin-top: 24px; }
 .map-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; color: var(--text-secondary); }
@@ -210,6 +219,17 @@ details.table-view .table-scroll { max-height: 240px; overflow-y: auto; margin-t
   font-weight: 650; font-variant-numeric: tabular-nums; background: var(--grid); }
 .shindo.strong { background: var(--warning); color: #0b0b0b; }
 .shindo.severe { background: var(--critical); color: #fff; }
+.shindo.reported { font-weight: 560; }
+/* City labels sit under the quake dots (overlay pane is 400) and never catch the pointer. */
+.leaflet-cities-pane { pointer-events: none; }
+.city-label { color: var(--text-secondary); font-size: 11px; font-weight: 560; white-space: nowrap; line-height: 1;
+  text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface), 0 0 2px var(--surface); }
+.city-label .city-dot { position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--text-secondary); }
+.city-label .city-name { position: absolute; top: -5.5px; }
+.city-label.right .city-name { left: 6px; }
+.city-label.left .city-name { right: 6px; }
+.city-label.below .city-name { top: 5px; transform: translateX(-50%); }
 
 /* Pipeline health */
 .health h3 { font-size: 14px; font-weight: 600; margin: 0 0 10px; }

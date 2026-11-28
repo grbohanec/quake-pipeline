@@ -120,13 +120,13 @@
     <section class="card region west-coast" aria-labelledby="west-title" hidden>
       <h2 id="west-title">US West Coast</h2>
       <p class="sub">The Pacific plate slides northwest past North America along the San Andreas fault system, and north of Cape Mendocino the Juan de Fuca plate dives under Oregon and Washington at the Cascadia subduction zone. Data from USGS, which merges the catalogs of the regional networks that monitor the coast.</p>
-      <div class="region-grid">
-        <div>
+      <div class="region-grid west-grid">
+        <div class="west-map-col">
           <div id="west-map" class="region-map" role="img" aria-label="Map of earthquakes on the US West Coast in the last 30 days, coloured by magnitude"></div>
           <div class="legend" id="west-legend" aria-label="Map legend"></div>
           <p class="note-line" id="west-note">M2.0+ shown, everything in the archive for this area. The box also takes in western Nevada and northern Baja California.</p>
         </div>
-        <div>
+        <div class="west-side">
           <div class="mini-stats">
             <div><div class="label">Last 30 days</div><div class="value" id="wc-count">–</div><div class="note" id="wc-count-note">earthquakes, M2.0+</div></div>
             <div><div class="label">Largest</div><div class="value" id="wc-max">–</div><div class="note" id="wc-max-note"></div></div>
@@ -134,11 +134,23 @@
           <h3>Strongest, last 30 days</h3>
           <div class="table-scroll">
             <table class="ranked" id="wc-strong-table">
-              <thead><tr><th>When (Pacific)</th><th class="num">Mag</th><th>Where</th><th class="num">Depth</th></tr></thead>
+              <thead><tr><th>When (Pacific)</th><th class="num" title="Modified Mercalli Intensity: how strongly the shaking was felt (scale I to XII)">MMI</th><th class="num">Mag</th><th>Where</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
-          <h3 class="spaced">Who located them</h3>
+          <div id="wc-felt-block" hidden>
+            <h3 class="spaced">Recent felt earthquakes</h3>
+            <div class="table-scroll">
+              <table class="ranked" id="wc-felt-table">
+                <thead><tr><th>When (Pacific)</th><th class="num" title="Modified Mercalli Intensity: how strongly the shaking was felt (scale I to XII)">MMI</th><th class="num">Mag</th><th>Where</th><th class="num" title="&quot;Did You Feel It?&quot; reports sent to USGS">Reports</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <p class="note-line" id="wc-mmi-note">MMI (Modified Mercalli Intensity) is the US scale for how strongly shaking was felt, I to XII, the counterpart of Japan's shindo. From USGS ShakeMap (instruments); * marks values from "Did You Feel It?" public reports where there is no ShakeMap.</p>
+        </div>
+        <div class="west-networks">
+          <h3>Who located them</h3>
           <div class="table-scroll">
             <table class="ranked" id="wc-network-table">
               <thead><tr><th>Network</th><th class="num">Quakes</th><th class="num">Largest</th></tr></thead>

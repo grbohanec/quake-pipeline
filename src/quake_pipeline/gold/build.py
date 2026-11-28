@@ -24,6 +24,8 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from quake_pipeline.regions import WEST_COAST_BBOX
+
 log = logging.getLogger(__name__)
 
 MAP_MIN_MAG = 2.5  # below this, coverage is mostly the US network; the world map would be misleading
@@ -37,9 +39,6 @@ FELT_SHOWN = 10
 # JMA shindo levels, weakest to strongest. 5 and 6 were single levels until 1996, so they sit
 # between their lower and upper halves.
 SHINDO_ORDER = ["1", "2", "3", "4", "5-", "5", "5+", "6-", "6", "6+", "7"]
-# US West Coast: California, Oregon, Washington and their offshore faults. A box, like Japan's,
-# so it also takes in western Nevada and northern Baja California, which share the same fault systems.
-WEST_COAST_BBOX = {"lat": (32, 49.5), "lon": (-128, -114)}
 WEST_COAST_SHOWN = 10
 BASELINE_DAYS = 360  # "typical" activity: the 30-day average over the year before the map window
 # USGS doesn't run one West Coast network: its catalog merges events from regional networks,
@@ -143,7 +142,7 @@ def build_tables(data_dir: Path, now: datetime) -> dict[str, dict]:
     tables["strongest_this_year"] = {"columns": cols, "rows": rows, "year": year_start.year}
 
     tables |= _japan_tables(con, data_dir, now)
-    tables |= _west_coast_tables(con, now)
+    tables |= _west_coast_tables(con, data_dir, now)
 
     # Pipeline health, from the quality check history (one Parquet file per run).
     dq_files = list((data_dir / "dq" / "results").glob("dq_*.parquet"))
@@ -308,8 +307,9 @@ def _japan_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: datetime)
     return tables
 
 
-def _west_coast_tables(con: duckdb.DuckDBPyConnection, now: datetime) -> dict[str, dict]:
-    """The West Coast section, from USGS: recent quakes, how busy that is, and which network saw them."""
+def _west_coast_tables(con: duckdb.DuckDBPyConnection, data_dir: Path, now: datetime) -> dict[str, dict]:
+    """The West Coast section, from USGS: recent quakes, how busy that is, which network saw them,
+    and (once the intensity source exists) how strongly they were felt, on the MMI scale."""
     (lat0, lat1), (lon0, lon1) = WEST_COAST_BBOX["lat"], WEST_COAST_BBOX["lon"]
     in_box = f"latitude BETWEEN {lat0} AND {lat1} AND longitude BETWEEN {lon0} AND {lon1}"
     window_start = now - timedelta(days=MAP_DAYS)
@@ -340,12 +340,62 @@ def _west_coast_tables(con: duckdb.DuckDBPyConnection, now: datetime) -> dict[st
         "bbox": WEST_COAST_BBOX,
     }
 
+    # Shaking intensity (MMI, I-XII), the US counterpart of shindo. ShakeMap's value comes from
+    # instruments, like shindo; where there is no ShakeMap, the "Did You Feel It?" value from
+    # public reports stands in. Until the intensity layer exists, the columns are empty.
+    intensity_dir = data_dir / "clean" / "usgs_intensity"
+    has_intensity = any(intensity_dir.glob("year=*/*.parquet"))
+    if has_intensity:
+        glob = (intensity_dir / "**" / "*.parquet").as_posix()
+        con.execute(f"""
+            CREATE VIEW wi AS
+            SELECT *, coalesce(mmi, cdi) AS intensity,
+                   CASE WHEN mmi IS NOT NULL THEN 'shakemap' WHEN cdi IS NOT NULL THEN 'dyfi' END
+                       AS intensity_source
+            FROM read_parquet('{glob}', hive_partitioning = true)
+        """)
+    else:
+        con.execute(
+            "CREATE VIEW wi AS SELECT NULL::VARCHAR AS event_id, NULL::DOUBLE AS intensity, "
+            "NULL::VARCHAR AS intensity_source, NULL::INTEGER AS felt, NULL::VARCHAR AS alert WHERE false"
+        )
+    in_box_q = f"q.latitude BETWEEN {lat0} AND {lat1} AND q.longitude BETWEEN {lon0} AND {lon1}"
     cols, rows = _rows(
         con,
-        f"SELECT {quake_cols} FROM q WHERE event_time >= {since} AND {in_box} "
-        f"ORDER BY mag DESC, event_time DESC LIMIT {WEST_COAST_SHOWN}",
+        f"""
+        SELECT epoch_ms(q.event_time) AS time, round(q.latitude, 3) AS lat, round(q.longitude, 3) AS lon,
+               round(q.depth_km, 1) AS depth, q.mag, q.place, q.event_id AS id,
+               round(wi.intensity, 1) AS intensity, wi.intensity_source, wi.felt, wi.alert
+        FROM q LEFT JOIN wi ON wi.event_id = q.event_id
+        WHERE q.event_time >= {since} AND {in_box_q}
+        ORDER BY q.mag DESC, q.event_time DESC LIMIT {WEST_COAST_SHOWN}
+    """,
     )
-    tables["west_coast_strongest"] = {"columns": cols, "rows": rows, "days": MAP_DAYS}
+    tables["west_coast_strongest"] = {
+        "columns": cols,
+        "rows": rows,
+        "days": MAP_DAYS,
+        "has_intensity": has_intensity,
+    }
+
+    # Recent felt earthquakes: anything people reported feeling (DYFI) or ShakeMap measured,
+    # newest first, the counterpart of Japan's felt list.
+    cols, rows = (
+        ["time", "lat", "lon", "depth", "mag", "place", "id", "intensity", "intensity_source", "felt"],
+        [],
+    )
+    if has_intensity:
+        cols, rows = _rows(
+            con,
+            f"""
+            SELECT epoch_ms(event_time) AS time, round(latitude, 3) AS lat, round(longitude, 3) AS lon,
+                   round(depth_km, 1) AS depth, mag, place, event_id AS id,
+                   round(intensity, 1) AS intensity, intensity_source, felt
+            FROM wi WHERE coalesce(felt, 0) > 0 OR mmi IS NOT NULL
+            ORDER BY event_time DESC LIMIT {WEST_COAST_SHOWN}
+        """,
+        )
+    tables["west_coast_felt"] = {"columns": cols, "rows": rows, "has_intensity": has_intensity}
 
     # Quakes per day over 90 complete UTC days, zeros included, as for the world chart.
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
